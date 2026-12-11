@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 
-const PUBLIC_PATHS = [
+const EXACT_PUBLIC_PATHS = new Set([
   "/",
   "/login",
   "/signup",
@@ -10,30 +10,46 @@ const PUBLIC_PATHS = [
   "/terms-of-service",
   "/data-deletion",
   "/help-support",
-  "/tools",
-  "/_next",
-  "/favicon.ico",
+  "/sitemap.xml",
   "/robots.txt",
+  "/favicon.ico",
   "/manifest.json",
+  "/auth/callback",
+  "/meta/callback",
+]);
+
+const BOUNDARY_PUBLIC_PREFIXES = [
+  "/tools",
+  "/forgot-password",
+  "/_next",
   "/images",
   "/fonts",
   "/icons",
 ];
 
+function isPublicRoute(pathname: string): boolean {
+  if (EXACT_PUBLIC_PATHS.has(pathname)) return true;
+  return BOUNDARY_PUBLIC_PREFIXES.some(
+    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
+  );
+}
+
 export function middleware(request: NextRequest) {
   const path = request.nextUrl.pathname;
 
-  const isPublicPath =
-    path === "/" ||
-    PUBLIC_PATHS.some((publicPath) => publicPath !== "/" && path.startsWith(publicPath));
+  if (isPublicRoute(path)) {
+    return NextResponse.next();
+  }
 
-  const hasToken = Boolean(
+  // Only trust server-issued HTTP-only session cookies, never client-created markers
+  const hasServerSession = Boolean(
     request.cookies.get("token")?.value ||
-      request.cookies.get("bizwapp_session")?.value
+      request.cookies.get("sol_access_token")?.value,
   );
 
-  if (!isPublicPath && !hasToken) {
+  if (!hasServerSession) {
     const loginUrl = new URL("/login", request.url);
+    loginUrl.searchParams.set("returnTo", path);
     return NextResponse.redirect(loginUrl);
   }
 
@@ -42,6 +58,6 @@ export function middleware(request: NextRequest) {
 
 export const config = {
   matcher: [
-    "/((?!api|_next/static|_next/image|favicon.ico|robots.txt|.*\\.svg|.*\\.png|.*\\.jpg|.*\\.ico).*)",
+    "/((?!api|_next/static|_next/image|favicon.ico|robots.txt|sitemap.xml|.*\\.svg|.*\\.png|.*\\.jpg|.*\\.ico).*)",
   ],
 };

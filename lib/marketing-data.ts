@@ -13,7 +13,7 @@ export const MARKETING_TOKENS = {
 export const PRODUCT_MENU_ITEMS = [
   {
     title: "Shared Team Inbox",
-    description: "Manage customer conversations in real time with multi-agent context.",
+    description: "Manage customer conversations in real time with shared workspace context.",
     href: "/#capabilities",
     badge: "Core",
   },
@@ -222,9 +222,9 @@ export const FAQ_ITEMS = [
       "BizWapp integrates with the official Meta WhatsApp Cloud API (and supports Twilio WhatsApp templates) using your Phone Number ID, WhatsApp Business Account ID, and webhook signature verification.",
   },
   {
-    question: "Are WhatsApp messaging fees included or billed by Meta?",
+    question: "How does Meta WhatsApp Business Platform pricing work?",
     answer:
-      "Official WhatsApp Cloud API conversation charges are billed directly by Meta according to their conversation category rates (utility, authentication, marketing, and service). Contact our team for BizWapp workspace access and enterprise volume guidance.",
+      "Effective July 1, 2025, Meta bills WhatsApp Business API usage on a per-message delivered basis for template messages (Marketing, Utility, and Authentication), with rates varying by recipient country code and category, plus volume tiers on Utility and Authentication. User-initiated inbound messages and non-template service replies inside an open 24-hour customer service window are free under Meta's standard rules.",
   },
   {
     question: "Can we import existing contacts and run bulk campaigns?",

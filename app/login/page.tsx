@@ -1,280 +1,180 @@
 "use client";
 
 import type React from "react";
-
-import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { Suspense, useEffect, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
-import Image from "next/image";
+import { AlertCircle, Eye, EyeOff, Loader2 } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Eye, EyeOff } from "lucide-react";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Separator } from "@/components/ui/separator";
-import { Checkbox } from "@/components/ui/checkbox";
-import { Loader2, AlertCircle, Github, Linkedin, Facebook } from "lucide-react";
-import { FcGoogle } from "react-icons/fc";
-import usePostData from "@/hooks/api/usePostData";
 import { useToast } from "@/hooks/use-toast";
-import { apiUrl } from "@/lib/config";
+import usePostData from "@/hooks/api/usePostData";
+import { AuthSplitLayout } from "@/components/auth/AuthSplitLayout";
+import { SocialAuthButtons } from "@/components/auth/SocialAuthButtons";
+import { mapAuthErrorParam } from "@/lib/auth-providers";
 
-export default function LoginPage() {
+function LoginFormInner() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const { setSession } = useAuth();
-  const [formData, setFormData] = useState({
-    identifier: "",
-    password: "",
-  });
-  const [rememberMe, setRememberMe] = useState(false);
-  const [error, setError] = useState("");
-  const [showPassword, setShowPassword] = useState(false);
-  const [ isLoading , setIsLoading ] = useState(false);
+  const { toast } = useToast();
 
-  const handleChange = (e) => {
-    const { name, value } = e.target;
-    setFormData((prevdata) => ({
-      ...prevdata,
-      [name]: value,
-    }));
-  };
+  const [identifier, setIdentifier] = useState("");
+  const [password, setPassword] = useState("");
+  const [rememberMe, setRememberMe] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
+  const [error, setError] = useState("");
+  const [isLoading, setIsLoading] = useState(false);
 
   const { mutate } = usePostData("/api/auth/logIn");
 
-  const { toast } = useToast();
+  useEffect(() => {
+    const errParam = searchParams?.get("error") ?? null;
+    if (errParam) {
+      setError(mapAuthErrorParam(errParam));
+    }
+  }, [searchParams]);
 
-  const handleLogin = async (e: React.FormEvent) => {
+  const handleLogin = (e: React.FormEvent) => {
     e.preventDefault();
-    
-    const { identifier, password } = formData;
-  
-    // Basic validation FIRST
-    if (!identifier || !password) {
-      setError("Email/Phone and password are required");
+    if (isLoading) return;
+
+    const trimmedId = identifier.trim();
+    if (!trimmedId || !password) {
+      setError("Email or phone number and password are required.");
       return;
     }
-  
-    const isEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(identifier);
-    const isPhone = /^[0-9]{10}$/.test(identifier);
-  
+
+    const isEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedId);
+    const isPhone = /^[0-9+]{10,15}$/.test(trimmedId);
     if (!isEmail && !isPhone) {
-      setError("Please enter a valid email or 10-digit phone number");
+      setError("Please enter a valid email address or phone number.");
       return;
     }
-  
-    setIsLoading(true);
+
     setError("");
-  
-    try {
-      mutate(
-        { ...formData, rememberMe },
-        {
-          onSuccess: (data) => {
-            toast({
-              title: "Success",
-              description: data.message,
-            });
-            setSession(data.user, data.token);
-            router.push("/dashboard");
-          },
-          onError: (error) => {
-            setIsLoading(false);
-            setError(error.message || "Invalid credentials");
-            toast({
-              title: "Error",
-              description: error.message || "Something went wrong!",
-              variant: "destructive",
-            });
-          },
-        }
-      );
-    } catch (error) {
-      console.log(error);
-      setIsLoading(false);
-    }
-  };
+    setIsLoading(true);
 
-  const handleGoogleLogin = () => {
-    window.location.href = apiUrl("/api/auth/auth/google");
-  };
-
-  const handleFacebookLogin = () => {
-    window.location.href = apiUrl("/api/auth/auth/facebook");
+    mutate(
+      { identifier: trimmedId, password, rememberMe },
+      {
+        onSuccess: (data) => {
+          setSession(data.user, data.token);
+          toast({ title: "Welcome back", description: "Signed in to BizWapp." });
+          const returnTo = searchParams?.get("returnTo");
+          const safeTarget =
+            returnTo && returnTo.startsWith("/") && !returnTo.startsWith("//")
+              ? returnTo
+              : "/dashboard";
+          router.push(safeTarget);
+        },
+        onError: (err) => {
+          setIsLoading(false);
+          setError(err.message || "Invalid credentials. Please try again.");
+        },
+      },
+    );
   };
 
   return (
-    <div className="min-h-screen flex flex-col items-center justify-center bg-gradient-to-b from-background to-muted p-4">
-      <div className="w-full max-w-md">
-        <div className="flex flex-col items-center mb-8">
-          <Image
-            src="/BIZWAPP.png"
-            alt="Biz Wapp Logo"
-            width={64}
-            height={64}
+    <AuthSplitLayout
+      title="Sign in to BizWapp"
+      subtitle="Access your shared WhatsApp inbox, campaigns, and automations."
+      footer={
+        <>
+          Don&apos;t have an account?{" "}
+          <Link href="/signup" className="font-semibold text-[#00875A] hover:underline">
+            Create a workspace
+          </Link>
+        </>
+      }
+    >
+      <SocialAuthButtons disabled={isLoading} />
+
+      {error && (
+        <div
+          role="alert"
+          className="flex items-start gap-2.5 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700"
+        >
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>{error}</span>
+        </div>
+      )}
+
+      <form onSubmit={handleLogin} className="space-y-4">
+        <label className="block space-y-1.5 text-sm font-medium text-[#0F172A]">
+          <span>Email or Phone</span>
+          <input
+            type="text"
+            autoComplete="username"
+            required
+            value={identifier}
+            onChange={(e) => setIdentifier(e.target.value)}
+            placeholder="name@company.com"
+            className="w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3.5 py-2.5 text-sm text-[#0F172A] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#00875A]"
           />
-          <h1 className="text-3xl font-bold">BizWApp Messaging</h1>
-          <p className="text-muted-foreground mt-2">Sign in to your account</p>
+        </label>
+
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between text-sm">
+            <label htmlFor="login-password" className="font-medium text-[#0F172A]">
+              Password
+            </label>
+            <Link
+              href="/forgot-password"
+              className="text-xs font-semibold text-[#00875A] hover:underline"
+            >
+              Forgot password?
+            </Link>
+          </div>
+          <div className="relative">
+            <input
+              id="login-password"
+              type={showPassword ? "text" : "password"}
+              autoComplete="current-password"
+              required
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="Enter your password"
+              className="w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3.5 py-2.5 pr-10 text-sm text-[#0F172A] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#00875A]"
+            />
+            <button
+              type="button"
+              onClick={() => setShowPassword((prev) => !prev)}
+              aria-label={showPassword ? "Hide password" : "Show password"}
+              className="absolute right-3 top-1/2 -translate-y-1/2 text-[#475569] hover:text-[#0F172A]"
+            >
+              {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+            </button>
+          </div>
         </div>
 
-        <Card>
-          <CardHeader>
-            <CardTitle>Login</CardTitle>
-            <CardDescription>
-              Enter your credentials to access your account
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            {error && (
-              <Alert variant="destructive" className="mb-4">
-                <AlertCircle className="h-4 w-4" />
-                <AlertTitle>Error</AlertTitle>
-                <AlertDescription>{error}</AlertDescription>
-              </Alert>
-            )}
+        <label className="flex items-center gap-2 text-xs text-[#475569] cursor-pointer">
+          <input
+            type="checkbox"
+            checked={rememberMe}
+            onChange={(e) => setRememberMe(e.target.checked)}
+            className="h-4 w-4 rounded border-[#E2E8F0] text-[#00875A] focus:ring-[#00875A]"
+          />
+          <span>Keep me signed in for 30 days</span>
+        </label>
 
-            <form onSubmit={handleLogin} className="space-y-4">
-              <div className="space-y-2">
-                <Label htmlFor="identifier">Email or Phone</Label>
-                <Input
-                  id="identifier"
-                  type="text"
-                  placeholder="Enter your email or phone"
-                  name="identifier"
-                  value={formData.identifier}
-                  onChange={handleChange}
-                />
-              </div>
+        <button
+          type="submit"
+          disabled={isLoading}
+          className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#00875A] px-4 py-3 text-sm font-semibold text-white shadow-sm hover:bg-[#064E3B] disabled:opacity-60 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00875A]"
+        >
+          {isLoading && <Loader2 className="h-4 w-4 animate-spin" />}
+          <span>{isLoading ? "Signing in..." : "Sign in"}</span>
+        </button>
+      </form>
+    </AuthSplitLayout>
+  );
+}
 
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <Label htmlFor="password">Password</Label>
-                  <Link
-                    href="/forgot-password"
-                    className="text-sm text-primary hover:underline"
-                  >
-                    Forgot password?
-                  </Link>
-                </div>
-                <div className="relative">
-                  <Input
-                    id="password"
-                    type={showPassword ? "text" : "password"}
-                    placeholder="Enter your password"
-                    name="password"
-                    value={formData.password}
-                    onChange={handleChange}
-                    className="pr-10"
-                  />
-                  <button
-                    type="button"
-                    className="absolute inset-y-0 right-0 px-3 flex items-center text-muted-foreground"
-                    onClick={() => setShowPassword((prev) => !prev)}
-                    tabIndex={-1}
-                  >
-                    {showPassword ? (
-                      <Eye className="h-4 w-4" />
-                    ) : (
-                      <EyeOff className="h-4 w-4" />
-                    )}
-                  </button>
-                </div>
-              </div>
-
-              <div className="flex items-center space-x-2">
-                <Checkbox
-                  id="remember-me"
-                  checked={rememberMe}
-                  onCheckedChange={(checked) =>
-                    setRememberMe(checked as boolean)
-                  }
-                />
-                <label
-                  htmlFor="remember-me"
-                  className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70"
-                >
-                  Remember me
-                </label>
-              </div>
-
-              <Button type="submit" className="w-full" disabled={isLoading}>
-              {isLoading ? (
-            <svg className="animate-spin h-5 w-5 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
-              <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-              <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8z"></path>
-            </svg>
-          ) : (
-            'Login'
-          )}
-              </Button>
-            </form>
-
-            <div className="mt-6">
-              <div className="relative">
-                <div className="absolute inset-0 flex items-center">
-                  <Separator className="w-full" />
-                </div>
-                <div className="relative flex justify-center text-xs uppercase">
-                  <span className="bg-card px-2 text-muted-foreground">
-                    Or continue with
-                  </span>
-                </div>
-              </div>
-
-              <div className="mt-6 w-full">
-                <Button
-                  variant="outline"
-                  onClick={handleGoogleLogin}
-                  className="w-full"
-                >
-                  <FcGoogle className="mr-2 h-4 w-4" />
-                  Google
-                </Button>
-                {/* <Button
-                  variant="outline"
-                  onClick={handleFacebookLogin}
-                  className="w-full"
-                >
-                  <Facebook className="mr-2 h-4 w-4 text-blue-600" />
-                  Facebook
-                </Button> */}
-                {/* <Button
-                  variant="outline"
-                  onClick={() => handleSocialLogin("github")}
-                  className="w-full"
-                >
-                  <Github className="mr-2 h-4 w-4" />
-                  GitHub
-                </Button> */}
-                {/* <Button
-                  variant="outline"
-                  onClick={() => handleSocialLogin("linkedin")}
-                  className="w-full"
-                >
-                  <Linkedin className="mr-2 h-4 w-4 text-blue-700" />
-                  LinkedIn
-                </Button> */}
-              </div>
-            </div>
-          </CardContent>
-          <CardFooter className="flex flex-col items-center space-y-2">
-            <div className="text-sm text-muted-foreground">
-              Don't have an account?{" "}
-              <Link href="/signup" className="text-primary hover:underline">
-                Sign up
-              </Link>
-            </div>
-          </CardFooter>
-        </Card>
-      </div>
-    </div>
+export default function LoginPage() {
+  return (
+    <Suspense fallback={<div className="min-h-screen bg-[#F8FAFC]" />}>
+      <LoginFormInner />
+    </Suspense>
   );
 }

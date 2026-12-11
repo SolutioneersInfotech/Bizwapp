@@ -89,6 +89,9 @@ export function ProductPreviewMockup({
           <span className="ml-2 text-xs font-medium text-[#475569]">
             Conversations <span className="ml-1 rounded bg-[#D1FAE5] px-1.5 py-0.5 text-[10px] font-semibold text-[#064E3B]">12</span>
           </span>
+          <span className="hidden sm:inline-block rounded-full border border-[#E2E8F0] bg-[#F8FAFC] px-2 py-0.5 text-[10px] font-medium text-[#475569]">
+            Sample / Demo Data
+          </span>
         </div>
         <div className="flex items-center gap-2.5 text-slate-400">
           <Bell className="h-3.5 w-3.5" />

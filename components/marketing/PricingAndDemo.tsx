@@ -2,49 +2,81 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { ArrowRight, CheckCircle2, Info } from "lucide-react";
+import { ArrowRight, CheckCircle2, Info, Loader2, Mail } from "lucide-react";
+import { apiFetch } from "@/lib/api";
 
 export function PricingAndDemo() {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [company, setCompany] = useState("");
   const [teamSize, setTeamSize] = useState("1-10");
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [error, setError] = useState("");
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
     setError("");
 
-    if (!name.trim() || !email.trim()) {
+    const trimmedName = name.trim();
+    const trimmedEmail = email.trim();
+
+    if (!trimmedName || !trimmedEmail) {
       setError("Please enter your name and work email.");
       return;
     }
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
       setError("Please enter a valid work email address.");
       return;
     }
 
-    setSubmitted(true);
+    setIsSubmitting(true);
+    try {
+      await apiFetch("/api/auth/demo-request", {
+        method: "POST",
+        body: JSON.stringify({
+          name: trimmedName,
+          email: trimmedEmail,
+          company: company.trim(),
+          teamSize,
+        }),
+      });
+      setSubmitted(true);
+    } catch (err: any) {
+      setError(
+        err?.message ||
+          "Unable to reach the demo service right now. Please contact support@solutioneers.in directly.",
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
   };
+
+  const mailtoFallback = `mailto:support@solutioneers.in?subject=${encodeURIComponent(
+    `BizWapp Enterprise Demo Request — ${company.trim() || name.trim() || "New Inquiry"}`,
+  )}&body=${encodeURIComponent(
+    `Name: ${name}\nWork Email: ${email}\nCompany: ${company}\nTeam Size: ${teamSize}`,
+  )}`;
 
   return (
     <section id="pricing" className="bg-white py-16 sm:py-20 lg:py-24 border-t border-[#E2E8F0]">
       <div className="mx-auto max-w-[1320px] px-4 sm:px-6 lg:px-8">
         <div className="grid gap-10 lg:grid-cols-12 lg:items-start">
-          {/* Left: Transparent Pricing & Meta Charges Explanation */}
+          {/* Left: Meta Per-Message Pricing Explanation */}
           <div className="lg:col-span-6 space-y-6">
             <div>
               <p className="text-xs font-bold uppercase tracking-wider text-[#00875A]">
-                Workspace Access &amp; Enterprise Sales
+                Workspace Access &amp; Meta Pricing
               </p>
               <h2 className="mt-2 font-heading text-3xl sm:text-4xl font-bold tracking-tight text-[#0F172A]">
                 Transparent WhatsApp onboarding
               </h2>
               <p className="mt-3 text-base leading-relaxed text-[#475569]">
-                Start with your BizWapp workspace and connect your own Meta WhatsApp Business
-                account. Official Meta conversation fees are billed directly by Meta with zero
-                hidden markups.
+                Connect your Meta WhatsApp Business account to BizWapp and request workspace access
+                for your team. Under Meta&apos;s per-message pricing model (effective July 1, 2025),
+                Meta bills businesses per delivered template message based on recipient market and
+                message category.
               </p>
             </div>
 
@@ -53,18 +85,20 @@ export function PricingAndDemo() {
                 <Info className="mt-0.5 h-5 w-5 shrink-0 text-[#00875A]" />
                 <div className="space-y-1">
                   <h3 className="font-heading text-base font-bold text-[#0F172A]">
-                    How WhatsApp Cloud API charges work
+                    How WhatsApp Cloud API per-message charges work
                   </h3>
                   <p className="text-sm text-[#475569]">
-                    Meta bills WhatsApp Business API conversations by category (Marketing, Utility,
-                    Authentication, and Service) based on your recipient&apos;s country code.
+                    Meta charges per delivered Marketing, Utility, or Authentication template message
+                    (with volume tiers on Utility and Authentication). User-initiated inbound
+                    messages and non-template service replies inside an open 24-hour customer
+                    service window are free under Meta&apos;s standard rules.
                   </p>
                 </div>
               </div>
 
               <ul className="space-y-2.5 pt-2 text-sm text-[#0F172A]">
                 {[
-                  "Shared Team Inbox & real-time Socket.IO messaging",
+                  "Shared conversation inbox with real-time Socket.IO updates",
                   "Excel/CSV contact import & tag segmentation",
                   "Meta & Twilio approved template dispatch",
                   "Google Sheets scheduled workflow automation",
@@ -88,14 +122,14 @@ export function PricingAndDemo() {
             </div>
           </div>
 
-          {/* Right: Functional Demo / Early Access Inquiry Form */}
+          {/* Right: Durable Demo / Early Access Inquiry Form */}
           <div className="lg:col-span-6 rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] p-6 sm:p-8 shadow-sm">
             <h3 className="font-heading text-2xl font-bold text-[#0F172A]">
               Book an enterprise demo
             </h3>
             <p className="mt-1.5 text-sm text-[#475569]">
-              Tell us about your team and messaging volume. We&apos;ll schedule a live walkthrough
-              and help configure your WhatsApp Cloud API onboarding.
+              Share your team details and messaging volume. Our onboarding team will follow up to
+              schedule a walkthrough and configure your WhatsApp Cloud API workspace.
             </p>
 
             {submitted ? (
@@ -104,13 +138,13 @@ export function PricingAndDemo() {
                 className="mt-6 rounded-xl border border-[#10B981]/30 bg-[#D1FAE5]/60 p-6 space-y-2"
               >
                 <p className="font-heading text-lg font-bold text-[#064E3B]">
-                  Demo request prepared
+                  Demo request received
                 </p>
                 <p className="text-sm text-[#064E3B]">
-                  Thank you, <span className="font-semibold">{name}</span>. Your workspace inquiry
-                  for <span className="font-semibold">{company || "your team"}</span> ({teamSize}{" "}
-                  members) is ready. You can also create your account right away to explore the
-                  dashboard.
+                  Thank you, <span className="font-semibold">{name}</span>. Your inquiry for{" "}
+                  <span className="font-semibold">{company || "your team"}</span> ({teamSize}{" "}
+                  seats) has been saved. Our team will reach out to{" "}
+                  <span className="font-semibold">{email}</span> shortly.
                 </p>
                 <div className="pt-3 flex flex-wrap gap-3">
                   <Link
@@ -141,6 +175,7 @@ export function PricingAndDemo() {
                     <span>Full Name</span>
                     <input
                       type="text"
+                      required
                       value={name}
                       onChange={(e) => setName(e.target.value)}
                       placeholder="Priya Sharma"
@@ -151,6 +186,7 @@ export function PricingAndDemo() {
                     <span>Work Email</span>
                     <input
                       type="email"
+                      required
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
                       placeholder="priya@company.com"
@@ -177,25 +213,39 @@ export function PricingAndDemo() {
                       onChange={(e) => setTeamSize(e.target.value)}
                       className="w-full rounded-xl border border-[#E2E8F0] bg-white px-3.5 py-2.5 text-sm text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#00875A]"
                     >
-                      <option value="1-10">1–10 agents</option>
-                      <option value="11-50">11–50 agents</option>
-                      <option value="51-200">51–200 agents</option>
-                      <option value="200+">200+ agents</option>
+                      <option value="1-10">1–10 seats</option>
+                      <option value="11-50">11–50 seats</option>
+                      <option value="51-200">51–200 seats</option>
+                      <option value="200+">200+ seats</option>
                     </select>
                   </label>
                 </div>
 
                 {error && (
-                  <p role="alert" className="text-sm font-medium text-rose-600">
-                    {error}
-                  </p>
+                  <div
+                    role="alert"
+                    className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700 space-y-2"
+                  >
+                    <p className="font-medium">{error}</p>
+                    <a
+                      href={mailtoFallback}
+                      className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#064E3B] underline"
+                    >
+                      <Mail className="h-3.5 w-3.5" />
+                      <span>Send inquiry via email to support@solutioneers.in</span>
+                    </a>
+                  </div>
                 )}
 
                 <button
                   type="submit"
-                  className="w-full rounded-xl bg-[#00875A] px-5 py-3 text-sm font-semibold text-white shadow-sm hover:bg-[#064E3B] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00875A]"
+                  disabled={isSubmitting}
+                  className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#00875A] px-5 py-3 text-sm font-semibold text-white shadow-sm hover:bg-[#064E3B] disabled:opacity-60 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00875A]"
                 >
-                  Request Demo &amp; Onboarding Call
+                  {isSubmitting && <Loader2 className="h-4 w-4 animate-spin" />}
+                  <span>
+                    {isSubmitting ? "Submitting request..." : "Request Demo & Onboarding Call"}
+                  </span>
                 </button>
               </form>
             )}

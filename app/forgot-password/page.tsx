@@ -1,131 +1,103 @@
-"use client"
+"use client";
 
-import type React from "react"
-
-import { useState } from "react"
-import Link from "next/link"
-import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
-import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
-import { Loader2, AlertCircle, CheckCircle } from "lucide-react"
-import { backendApi } from "@/lib/api"
+import type React from "react";
+import { useState } from "react";
+import Link from "next/link";
+import { AlertCircle, CheckCircle2, Loader2 } from "lucide-react";
+import { backendApi } from "@/lib/api";
+import { AuthSplitLayout } from "@/components/auth/AuthSplitLayout";
 
 export default function ForgotPasswordPage() {
-  const [email, setEmail] = useState("")
-  const [isLoading, setIsLoading] = useState(false)
-  const [error, setError] = useState("")
-  const [success, setSuccess] = useState(false);
-    const [msg, setMsg] = useState('');
-
+  const [email, setEmail] = useState("");
+  const [isLoading, setIsLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [successMsg, setSuccessMsg] = useState("");
 
   const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault()
-    setError("")
-    setSuccess(false)
+    e.preventDefault();
+    if (isLoading) return;
+    setError("");
+    setSuccessMsg("");
 
-    if (!email) {
-      setError("Email is required")
-      return
+    const trimmed = email.trim();
+    if (!trimmed || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
+      setError("Please enter a valid work email address.");
+      return;
     }
 
+    setIsLoading(true);
     try {
-      setIsLoading(true)
-      // In a real app, this would call an API to send a password reset email
-       const res = await backendApi.post('/api/auth/forgot-password', { email });
-      setMsg(res.data.message);
-      setSuccess(true)
-    } catch (error) {
-      setError(error.response?.data?.message || 'Something went wrong')
+      const res = await backendApi.post("/api/auth/forgot-password", { email: trimmed });
+      setSuccessMsg(
+        res.data?.message ||
+          "If an account exists for that email, we have sent password recovery instructions.",
+      );
+    } catch (err: any) {
+      setError(
+        err?.response?.data?.message ||
+          "Unable to process password recovery right now. Please try again later.",
+      );
     } finally {
-      setIsLoading(false)
+      setIsLoading(false);
     }
-  }
+  };
 
   return (
-    <div className="min-h-screen flex flex-col items-center justify-center bg-gradient-to-b from-background to-muted p-4">
-      <div className="w-full max-w-md">
-        <div className="flex flex-col items-center mb-8">
-          <div className="flex items-center justify-center w-16 h-16 rounded-full bg-primary mb-4">
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              width="32"
-              height="32"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              className="text-primary-foreground"
-            >
-              <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z" />
-            </svg>
-          </div>
-          <h1 className="text-3xl font-bold">BizWapp</h1>
-          <p className="text-muted-foreground mt-2">Reset your password</p>
+    <AuthSplitLayout
+      title="Reset your password"
+      subtitle="Enter your work email and we'll send you a recovery link."
+      footer={
+        <>
+          Remembered your password?{" "}
+          <Link href="/login" className="font-semibold text-[#00875A] hover:underline">
+            Back to sign in
+          </Link>
+        </>
+      }
+    >
+      {error && (
+        <div
+          role="alert"
+          className="flex items-start gap-2.5 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700"
+        >
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>{error}</span>
         </div>
+      )}
 
-        <Card>
-          <CardHeader>
-            <CardTitle>Forgot Password</CardTitle>
-            <CardDescription>Enter your email to receive a password reset link</CardDescription>
-          </CardHeader>
-          <CardContent>
-            {error && (
-              <Alert variant="destructive" className="mb-4">
-                <AlertCircle className="h-4 w-4" />
-                <AlertTitle>Error</AlertTitle>
-                <AlertDescription>{error}</AlertDescription>
-              </Alert>
-            )}
+      {successMsg ? (
+        <div
+          role="status"
+          className="flex items-start gap-2.5 rounded-xl border border-[#10B981]/30 bg-[#D1FAE5]/60 p-4 text-sm text-[#064E3B]"
+        >
+          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#00875A]" />
+          <span>{successMsg}</span>
+        </div>
+      ) : (
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <label className="block space-y-1.5 text-sm font-medium text-[#0F172A]">
+            <span>Work Email</span>
+            <input
+              type="email"
+              required
+              autoComplete="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="name@company.com"
+              className="w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3.5 py-2.5 text-sm text-[#0F172A] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#00875A]"
+            />
+          </label>
 
-            {success ? (
-              <Alert className="mb-4 bg-green-50 border-green-200">
-                <CheckCircle className="h-4 w-4 text-green-500" />
-                <AlertTitle>Email Sent</AlertTitle>
-                <AlertDescription>
-                  If an account exists with this email, you will receive a password reset link shortly.
-                </AlertDescription>
-              </Alert>
-            ) : (
-              <form onSubmit={handleSubmit} className="space-y-4">
-                <div className="space-y-2">
-                  <Label htmlFor="email">Email</Label>
-                  <Input
-                    id="email"
-                    type="email"
-                    placeholder="Enter your email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                  />
-                </div>
-
-                <Button type="submit" className="w-full" disabled={isLoading}>
-                  {isLoading ? (
-                    <>
-                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                      Sending...
-                    </>
-                  ) : (
-                    "Send Reset Link"
-                  )}
-                </Button>
-              </form>
-            )}
-          </CardContent>
-          <CardFooter className="flex flex-col items-center space-y-2">
-            <div className="text-sm text-muted-foreground">
-              Remember your password?{" "}
-              <Link href="/login" className="text-primary hover:underline">
-                Sign in
-              </Link>
-            </div>
-          </CardFooter>
-        </Card>
-      </div>
-    </div>
-  )
+          <button
+            type="submit"
+            disabled={isLoading}
+            className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#00875A] px-4 py-3 text-sm font-semibold text-white shadow-sm hover:bg-[#064E3B] disabled:opacity-60 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00875A]"
+          >
+            {isLoading && <Loader2 className="h-4 w-4 animate-spin" />}
+            <span>{isLoading ? "Sending instructions..." : "Send reset link"}</span>
+          </button>
+        </form>
+      )}
+    </AuthSplitLayout>
+  );
 }
-

@@ -3,7 +3,7 @@ import { ArrowRight, Calendar, Check } from "lucide-react";
 import { ProductPreviewMockup } from "./ProductPreviewMockup";
 
 const HERO_CAPABILITIES = [
-  "Multi-agent",
+  "Team Inbox",
   "Automation",
   "Campaigns",
   "Analytics",

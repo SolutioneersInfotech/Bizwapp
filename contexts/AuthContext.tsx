@@ -35,37 +35,56 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const { toast } = useToast();
 
+  // Verify session with backend rather than trusting client storage alone
   useEffect(() => {
+    let active = true;
     const savedAuth = localStorage.getItem("whatsapp_auth");
     if (savedAuth) {
       try {
         const parsedAuth = JSON.parse(savedAuth) as AuthConfig;
         setAuthConfig(parsedAuth);
-        if (parsedAuth.accessToken) {
-          setAuthToken(parsedAuth.accessToken);
-        }
-        setIsAuthenticated(true);
+        if (parsedAuth.accessToken) setAuthToken(parsedAuth.accessToken);
       } catch {
         localStorage.removeItem("whatsapp_auth");
       }
     }
 
-    const savedUser = localStorage.getItem("user");
     const savedToken = localStorage.getItem("token");
     if (savedToken) {
       setAuthToken(savedToken);
     }
-    if (savedUser) {
+
+    const verifySession = async () => {
       try {
-        const parsedUser = JSON.parse(savedUser) as AppUser;
-        setUser(parsedUser);
-        setIsAuthenticated(true);
+        const res = await apiFetch<{ user: AppUser }>("/api/auth/me");
+        if (active && res?.user) {
+          setUser(res.user);
+          setIsAuthenticated(true);
+          localStorage.setItem("user", JSON.stringify(res.user));
+        }
       } catch {
-        localStorage.removeItem("user");
+        if (active) {
+          setUser(null);
+          setIsAuthenticated(false);
+          localStorage.removeItem("user");
+          localStorage.removeItem("token");
+          setAuthToken("");
+        }
+      } finally {
+        if (active) setIsLoading(false);
       }
+    };
+
+    // Only call /api/auth/me when a token or user profile hint exists
+    if (savedToken || localStorage.getItem("user")) {
+      void verifySession();
+    } else {
+      setIsLoading(false);
     }
 
-    setIsLoading(false);
+    return () => {
+      active = false;
+    };
   }, []);
 
   const setSession = useCallback((nextUser: AppUser, token?: string) => {
@@ -74,7 +93,6 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       localStorage.setItem("token", token);
       setAuthToken(token);
     }
-    document.cookie = "bizwapp_session=1; path=/; max-age=604800; SameSite=Lax";
     setUser(nextUser);
     setIsAuthenticated(true);
   }, []);
@@ -112,7 +130,6 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       localStorage.removeItem("whatsapp_auth");
       localStorage.removeItem("user");
       localStorage.removeItem("token");
-      document.cookie = "bizwapp_session=; path=/; max-age=0; SameSite=Lax";
       setAuthToken("");
       setAuthConfig(null);
       setUser(null);

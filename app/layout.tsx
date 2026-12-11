@@ -4,14 +4,9 @@ import { Inter, Plus_Jakarta_Sans } from "next/font/google";
 import "./globals.css";
 import { ThemeProvider } from "@/components/theme-provider";
 import { AuthProvider } from "@/contexts/AuthContext";
-import { MessageProvider } from "@/contexts/MessageContext";
-import { TemplateProvider } from "@/contexts/TemplateContext";
-import { AnalyticsProvider } from "@/contexts/AnalyticsContext";
 import { Toaster } from "@/components/ui/toaster";
 import { Providers } from "./providers";
-import { SidebarProvider } from "./SidebarContext";
-import { TooltipProvider } from "@/components/ui/tooltip";
-import ClientLayout from "@/components/ClientLayout";
+import { AppShellProviders } from "@/components/AppShellProviders";
 
 const inter = Inter({
   subsets: ["latin"],
@@ -35,7 +30,7 @@ export const metadata: Metadata = {
     template: "%s | BizWapp",
   },
   description:
-    "Turn customer conversations into business growth. Manage multi-agent WhatsApp Team Inbox, run compliant campaigns, automate workflows, and track analytics in one platform.",
+    "Turn customer conversations into business growth. Manage WhatsApp Team Inbox, run approved template campaigns, automate workflows, and track analytics in one platform.",
   openGraph: {
     type: "website",
     siteName: "BizWapp",
@@ -72,20 +67,10 @@ export default function RootLayout({
           disableTransitionOnChange
         >
           <AuthProvider>
-            <MessageProvider>
-              <TemplateProvider>
-                <AnalyticsProvider>
-                  <Providers>
-                    <TooltipProvider>
-                      <SidebarProvider>
-                        <ClientLayout>{children}</ClientLayout>
-                      </SidebarProvider>
-                    </TooltipProvider>
-                  </Providers>
-                  <Toaster />
-                </AnalyticsProvider>
-              </TemplateProvider>
-            </MessageProvider>
+            <Providers>
+              <AppShellProviders>{children}</AppShellProviders>
+              <Toaster />
+            </Providers>
           </AuthProvider>
         </ThemeProvider>
       </body>
