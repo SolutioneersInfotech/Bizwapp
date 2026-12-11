@@ -1,7 +1,8 @@
+import { API_BASE_URL } from "@/lib/config";
 import axios from "axios";
 
  const deleteMultipleContacts = async (contactIds) => {
-    const API_BASE_URL = "https://api.bizwapp.com"
+    
      try {
     
     const response = await axios.delete(

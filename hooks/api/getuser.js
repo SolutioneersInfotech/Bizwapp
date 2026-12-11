@@ -1,25 +1,16 @@
-import { useQuery } from '@tanstack/react-query';
-
+import { useQuery } from "@tanstack/react-query";
+import { apiFetch } from "@/lib/api";
 
 const fetchUser = async () => {
-  const res = await fetch('https://api.bizwapp.com/api/auth/me', {
-    method: 'GET',
-    credentials: 'include', 
-  });
-
-  if (!res.ok) {
-    throw new Error('Failed to fetch user');
-  }
-
-  return res.json();
+  return apiFetch("/api/auth/me");
 };
 
 const useUser = () => {
   return useQuery({
-    queryKey: ['user'],
+    queryKey: ["user"],
     queryFn: fetchUser,
-    retry: false, 
-    staleTime: 5 * 60 * 1000, 
+    retry: false,
+    staleTime: 5 * 60 * 1000,
   });
 };
 

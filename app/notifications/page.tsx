@@ -46,7 +46,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import axios from "axios";
+import { backendApi } from "@/lib/api";
 import { Spinner } from "@/components/ui/spinner";
 
 // Define notification types
@@ -135,8 +135,8 @@ export default function NotificationsPage() {
     const fetchNotifications = async () => {
       try {
         setLoading(true); // 🔹 Start loading
-        const res = await axios.get(
-          `https://api.bizwapp.com/api/auth/notification/${userId}`
+        const res = await backendApi.get(
+          `/api/auth/notification/${userId}`
         );
         const logs = res.data;
 

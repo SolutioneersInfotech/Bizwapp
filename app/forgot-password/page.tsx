@@ -10,7 +10,7 @@ import { Label } from "@/components/ui/label"
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Loader2, AlertCircle, CheckCircle } from "lucide-react"
-import axios from "axios"
+import { backendApi } from "@/lib/api"
 
 export default function ForgotPasswordPage() {
   const [email, setEmail] = useState("")
@@ -33,7 +33,7 @@ export default function ForgotPasswordPage() {
     try {
       setIsLoading(true)
       // In a real app, this would call an API to send a password reset email
-       const res = await axios.post('https://api.bizwapp.com/api/auth/forgot-password', { email });
+       const res = await backendApi.post('/api/auth/forgot-password', { email });
       setMsg(res.data.message);
       setSuccess(true)
     } catch (error) {

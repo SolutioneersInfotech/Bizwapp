@@ -1,4 +1,5 @@
-"use client"; // Next.js 15 ke liye zaruri
+"use client";
+import { API_BASE_URL } from "@/lib/config";
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
@@ -6,7 +7,7 @@ export const useDeleteGoogleSheet = () => {
   const queryClient = useQueryClient();
 
   const deleteSheet = async (sheetId) => {
-    const res = await fetch(`https://api.bizwapp.com/api/auth/delete-google-sheet-config/${sheetId}`, {
+    const res = await fetch(`${API_BASE_URL}/api/auth/delete-google-sheet-config/${sheetId}`, {
       method: "DELETE",
     });
 

@@ -1,6 +1,7 @@
+import { API_BASE_URL } from "@/lib/config";
 import axios from "axios";
 
-const API_BASE_URL = "https://api.bizwapp.com";
+
 
 // Get comprehensive stats by userId
  const getUserStats = async (userId) => {
