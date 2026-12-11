@@ -1,197 +1,102 @@
+import type { Metadata } from "next";
 import Link from "next/link";
-import Image from "next/image";
-import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import {
-  CheckCircle,
-  MessageSquare,
-  Users,
-  FileText,
-  BarChart2,
-  Shield,
-} from "lucide-react";
+import { ArrowRight, Wrench } from "lucide-react";
+import { MarketingNavbar } from "@/components/marketing/MarketingNavbar";
+import { HeroSection } from "@/components/marketing/HeroSection";
+import { CredibilityStrip } from "@/components/marketing/CredibilityStrip";
+import { CapabilityBento } from "@/components/marketing/CapabilityBento";
+import { InteractiveWalkthrough } from "@/components/marketing/InteractiveWalkthrough";
+import { SolutionsAndEnterprise } from "@/components/marketing/SolutionsAndEnterprise";
+import { OnboardingSteps } from "@/components/marketing/OnboardingSteps";
+import { PricingAndDemo } from "@/components/marketing/PricingAndDemo";
+import { FaqAndFooter } from "@/components/marketing/FaqAndFooter";
+
+const siteUrl = (process.env.NEXT_PUBLIC_SITE_URL || "https://www.bizwapp.com").replace(/\/+$/, "");
+
+export const metadata: Metadata = {
+  title: "BizWapp — Turn Conversations Into Business Growth",
+  description:
+    "Enterprise WhatsApp Business messaging platform for shared team inbox, approved template campaigns, Google Sheet automation, CRM, and delivery analytics.",
+  alternates: { canonical: `${siteUrl}/` },
+};
+
+const SOFTWARE_LD = {
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  name: "BizWapp",
+  applicationCategory: "BusinessApplication",
+  operatingSystem: "Web",
+  url: siteUrl,
+  description:
+    "Unified WhatsApp Business messaging platform for shared team inbox, campaigns, templates, automation, and analytics.",
+  publisher: {
+    "@type": "Organization",
+    name: "Solutioneers Infotech Private Limited",
+  },
+};
+
+const ORG_LD = {
+  "@context": "https://schema.org",
+  "@type": "Organization",
+  name: "BizWapp by Solutioneers Infotech Private Limited",
+  url: siteUrl,
+  logo: `${siteUrl}/BIZWAPP.png`,
+};
 
 export default function LandingPage() {
   return (
-    <div className="flex flex-col min-h-screen">
-      {/* Header */}
-      <header className="border-b bg-background">
-        <div className="container mx-auto px-2 py-2 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <Image
-              src="/BIZWAPP.png"
-              alt="Biz Wapp Logo"
-              width={54}
-              height={54}
-            />
-            <span className="text-3xl font-semibold" style={{ color: "#105a01" }}>
-              BizWApp
-            </span>
+    <div className="min-h-screen flex flex-col bg-[#F8FAFC] text-[#0F172A]">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(SOFTWARE_LD) }}
+      />
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(ORG_LD) }}
+      />
+
+      <MarketingNavbar />
+
+      <main className="flex-1">
+        <HeroSection />
+        <CredibilityStrip />
+        <CapabilityBento />
+        <InteractiveWalkthrough />
+        <SolutionsAndEnterprise />
+        <OnboardingSteps />
+        <PricingAndDemo />
+
+        {/* Free Tools Strip */}
+        <section id="tools" className="bg-white py-12 border-t border-[#E2E8F0]">
+          <div className="mx-auto max-w-[1320px] px-4 sm:px-6 lg:px-8">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] p-6">
+              <div className="flex items-start sm:items-center gap-3.5">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#D1FAE5] text-[#00875A]">
+                  <Wrench className="h-5 w-5" />
+                </div>
+                <div>
+                  <h2 className="font-heading text-lg font-bold text-[#0F172A]">
+                    Free WhatsApp Link Generator
+                  </h2>
+                  <p className="text-sm text-[#475569]">
+                    Create instant <code className="text-xs font-mono">wa.me</code> click-to-chat
+                    links with pre-filled messages — no login required.
+                  </p>
+                </div>
+              </div>
+              <Link
+                href="/tools/whatsapp-link-generator"
+                className="inline-flex shrink-0 items-center gap-2 rounded-xl border border-[#E2E8F0] bg-white px-4 py-2.5 text-sm font-semibold text-[#0F172A] hover:border-[#00875A] hover:text-[#00875A] transition-colors"
+              >
+                <span>Open Link Generator</span>
+                <ArrowRight className="h-4 w-4" />
+              </Link>
+            </div>
           </div>
-          <div className="flex items-center gap-4">
-            <Link
-              href="/login"
-              className="text-sm font-medium px-5 py-2.5 rounded-md hover:bg-green-200 transition-colors"
-            >
-              Log In
-            </Link>
-            <Button asChild>
-              <Link href="/signup">Sign Up</Link>
-            </Button>
-          </div>
-        </div>
-      </header>
+        </section>
 
-      {/* Hero Section */}
-      <section className="bg-gradient-to-t from-green-100 to-muted py-16 md:py-24">
-        <div className="container mx-auto px-4 flex flex-col md:flex-row items-center gap-8">
-          <div className="flex-1 space-y-6">
-        <h1 className="text-4xl md:text-5xl font-bold tracking-tight">
-          Streamline Your Business Communication with WhatsApp
-        </h1>
-        <p className="text-xl text-muted-foreground">
-          Connect with customers, automate responses, and manage
-          conversations all in one place with our BizWapp
-          Messaging platform.
-        </p>
-        <div className="flex flex-col sm:flex-row gap-4">
-          <Button size="lg" asChild>
-        <Link href="/signup">Get Started</Link>
-          </Button>
-          <Button size="lg" variant="outline" asChild>
-        <a
-          href="https://developers.facebook.com/docs/whatsapp/cloud-api"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          Learn More
-        </a>
-          </Button>
-        </div>
-          </div>
-          <div className="flex-1 flex justify-center">
-        <div className="relative w-full max-w-md aspect-square">
-          <Image
-        src="/bizwapp_poster_1.png"
-        alt="BizWapp Messaging"
-        width={500}
-        height={500}
-        className="object-contain"
-          />
-        </div>
-          </div>
-        </div>
-      </section>
-
-      {/* Features Section */}
-      <section className="py-16 bg-background">
-        <div className="container mx-auto px-4">
-          <div className="text-center mb-12">
-            <h2 className="text-3xl font-bold mb-4">
-              Powerful Features for Your Business
-            </h2>
-            <p className="text-muted-foreground max-w-2xl mx-auto">
-              Our platform provides everything you need to leverage WhatsApp for
-              business communication and customer engagement.
-            </p>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            <FeatureCard
-              icon={<MessageSquare className="h-8 w-8 text-primary" />}
-              title="Messaging"
-              description="Send and receive messages, manage conversations, and respond to customers in real-time."
-            />
-            <FeatureCard
-              icon={<Users className="h-8 w-8 text-primary" />}
-              title="Contact Management"
-              description="Organize your contacts, create groups, and segment your audience for targeted messaging."
-            />
-            <FeatureCard
-              icon={<FileText className="h-8 w-8 text-primary" />}
-              title="Templates"
-              description="Create and manage message templates for quick responses and consistent communication."
-            />
-            <FeatureCard
-              icon={<BarChart2 className="h-8 w-8 text-primary" />}
-              title="Analytics"
-              description="Track message delivery, engagement, and customer interactions with detailed analytics."
-            />
-            <FeatureCard
-              icon={<CheckCircle className="h-8 w-8 text-primary" />}
-              title="Automation"
-              description="Set up automated responses, welcome messages, and scheduled broadcasts to save time."
-            />
-            <FeatureCard
-              icon={<Shield className="h-8 w-8 text-primary" />}
-              title="Security"
-              description="End-to-end encryption and secure authentication to protect your business communications."
-            />
-          </div>
-        </div>
-      </section>
-
-      {/* CTA Section */}
-      <section className="bg-primary text-primary-foreground py-16">
-        <div className="container mx-auto px-4 text-center">
-          <h2 className="text-3xl font-bold mb-4">Ready to Get Started?</h2>
-          <p className="text-xl mb-8 max-w-2xl mx-auto opacity-90">
-            Connect your WhatsApp Business account and start engaging with your
-            customers today.
-          </p>
-          <Button size="lg" variant="secondary" asChild>
-            <Link href="/signup">Sign Up Now</Link>
-          </Button>
-        </div>
-      </section>
-
-      {/* Footer */}
-      <footer className="bg-background border-t py-4">
-  <div className="container mx-auto px-4">
-    <div className="flex flex-col md:flex-row justify-between items-center">
-      <div className="flex items-center gap-2 mb-4 md:mb-0">
-        <Image
-          src="/BIZWAPP.png"
-          alt="Biz Wapp Logo"
-          width={54}
-          height={54}
-        />
-        <span className="text-lg font-semibold">BizWApp</span>
-      </div>
-
-      <div className="text-sm text-muted-foreground text-center md:text-left">
-        &copy; 2025 Bizwapp (Solutioneers Infotech Private Limited). All rights reserved.
-      </div>
-
-      <div className="flex gap-4 mt-2 md:mt-0 text-sm text-muted-foreground">
-        <a href="/privacy-policy" className="hover:underline">Privacy Policy</a>
-        <a href="/terms-of-service" className="hover:underline">Terms of Service</a>
-        <a href="/data-deletion" className="hover:underline">Data Deletion</a>
-      </div>
+        <FaqAndFooter />
+      </main>
     </div>
-  </div>
-</footer>
-
-    </div>
-  );
-}
-
-function FeatureCard({ icon, title, description }) {
-  return (
-    <Card className="h-full">
-      <CardHeader>
-        <div className="mb-2">{icon}</div>
-        <CardTitle>{title}</CardTitle>
-      </CardHeader>
-      <CardContent>
-        <CardDescription className="text-base">{description}</CardDescription>
-      </CardContent>
-    </Card>
   );
 }

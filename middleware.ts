@@ -9,6 +9,8 @@ const PUBLIC_PATHS = [
   "/privacy-policy",
   "/terms-of-service",
   "/data-deletion",
+  "/help-support",
+  "/tools",
   "/_next",
   "/favicon.ico",
   "/robots.txt",

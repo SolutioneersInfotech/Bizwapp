@@ -85,17 +85,18 @@ export default function ClientLayout({
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
-  const showSidebar = ![
-    "/",
-    "/signup",
-    "/login",
-    "/privacy-policy",
-    "/terms-of-service",
-    "/help-support",
-    "/data-deletion",
-    "/forgot-password",
-    "/forgot-password/reset-password"
-  ].includes(pathname);
+  const showSidebar =
+    ![
+      "/",
+      "/signup",
+      "/login",
+      "/privacy-policy",
+      "/terms-of-service",
+      "/help-support",
+      "/data-deletion",
+      "/forgot-password",
+      "/forgot-password/reset-password",
+    ].includes(pathname) && !pathname.startsWith("/tools");
 
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [newChatDialogOpen, setNewChatDialogOpen] = useState(false);
