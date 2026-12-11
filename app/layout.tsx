@@ -8,17 +8,16 @@ import { MessageProvider } from "@/contexts/MessageContext";
 import { TemplateProvider } from "@/contexts/TemplateContext";
 import { AnalyticsProvider } from "@/contexts/AnalyticsContext";
 import { Toaster } from "@/components/ui/toaster";
-import { Providers } from "../app/providers";
-import { ToastContainer } from "react-toastify";
-import "react-toastify/dist/ReactToastify.css";
-
+import { Providers } from "./providers";
+import { SidebarProvider } from "./SidebarContext";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import ClientLayout from "@/components/ClientLayout";
 
 const inter = Inter({ subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: "WhatsApp Business Messaging",
-  description: "Engage with your customers efficiently",
-  generator: "v0.dev",
+  title: "BizWApp Messaging",
+  description: "Enterprise WhatsApp Business Messaging & Automation Platform",
 };
 
 export default function RootLayout({
@@ -26,7 +25,6 @@ export default function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-
   return (
     <html lang="en" suppressHydrationWarning>
       <head>
@@ -46,14 +44,9 @@ export default function RootLayout({
                   <Providers>
                     <TooltipProvider>
                       <SidebarProvider>
-                        <ClientLayout>
-                      {/* <SidebarToggle> */}
-                        {children}
-                        {/* </SidebarToggle> */}
-                      </ClientLayout>
+                        <ClientLayout>{children}</ClientLayout>
                       </SidebarProvider>
                     </TooltipProvider>
-                    <ToastContainer />
                   </Providers>
                   <Toaster />
                 </AnalyticsProvider>
@@ -65,13 +58,3 @@ export default function RootLayout({
     </html>
   );
 }
-
-import "./globals.css";
-
-import "./globals.css";
-import { AppSidebar } from "@/components/app-sidebar";
-import { SidebarProvider } from "./SidebarContext";
-import { TooltipProvider } from "@/components/ui/tooltip";
-import ClientLayout from "@/components/ClientLayout";
-import { SidebarToggle } from "@/components/SidebarToggle";
-

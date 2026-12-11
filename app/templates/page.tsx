@@ -217,9 +217,7 @@ useEffect(() => {
     setDeleteDialogOpen(true)
   }
 
-  console.log("filteredTemplates", filteredTemplates)
-
-queryClient.invalidateQueries({ queryKey: ['whatsappTemplates'] });
+  // Templates are automatically managed by React Query cache
 
   return (
     <div className="flex flex-col">
@@ -278,7 +276,7 @@ queryClient.invalidateQueries({ queryKey: ['whatsappTemplates'] });
                 <p className="text-sm text-muted-foreground mt-1">
                   {searchQuery ? "Try adjusting your search or filters" : "Create your first template to get started"}
                 </p>
-                <Button className="mt-4" onClick={() => setNewTemplateOpen(true)}>
+                <Button className="mt-4" onClick={() => setIsCreateModalOpen(true)}>
                   <Plus className="mr-2 h-4 w-4" />
                   Create Template
                 </Button>
@@ -328,8 +326,12 @@ queryClient.invalidateQueries({ queryKey: ['whatsappTemplates'] });
                           </DropdownMenuContent>
                         </DropdownMenu>
                       </div>
-                      <CardTitle className="mt-2">{template.components[0].text}</CardTitle>
-                      <CardDescription>{template.components[1]?.text}</CardDescription>
+                      <CardTitle className="mt-2">
+                        {template.components?.[0]?.text || template.name}
+                      </CardTitle>
+                      <CardDescription>
+                        {template.components?.[1]?.text || template.category}
+                      </CardDescription>
                     </CardHeader>
                     <CardContent className="p-4 pt-0">
                       <div className="mb-4 rounded-md  p-3 text-sm">{template.content}</div>
@@ -394,7 +396,7 @@ queryClient.invalidateQueries({ queryKey: ['whatsappTemplates'] });
             <Button variant="outline" onClick={() => setEditTemplateOpen(false)}>
               Cancel
             </Button>
-            <Button disabled={isLoading}>
+            <Button disabled={isLoading} onClick={handleEditTemplate}>
               {isLoading ? "Saving..." : "Save Changes"}
             </Button>
           </DialogFooter>

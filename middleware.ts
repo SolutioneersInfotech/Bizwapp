@@ -1,50 +1,45 @@
-// middleware.ts
-import { NextResponse } from 'next/server'
-import type { NextRequest } from 'next/server'
+import { NextResponse } from "next/server";
+import type { NextRequest } from "next/server";
+
+const PUBLIC_PATHS = [
+  "/",
+  "/login",
+  "/signup",
+  "/forgot-password",
+  "/privacy-policy",
+  "/terms-of-service",
+  "/data-deletion",
+  "/_next",
+  "/favicon.ico",
+  "/robots.txt",
+  "/manifest.json",
+  "/images",
+  "/fonts",
+  "/icons",
+];
 
 export function middleware(request: NextRequest) {
-  const cookieHeader = request.headers.get("cookie");
-  // console.log("Raw cookie header:", cookieHeader);
+  const path = request.nextUrl.pathname;
 
-  const token = request.cookies.get("token");
-  // console.log("Parsed cookie:", token);
+  const isPublicPath =
+    path === "/" ||
+    PUBLIC_PATHS.some((publicPath) => publicPath !== "/" && path.startsWith(publicPath));
 
-  // console.log("request", request);
+  const hasToken = Boolean(
+    request.cookies.get("token")?.value ||
+      request.cookies.get("bizwapp_session")?.value
+  );
 
+  if (!isPublicPath && !hasToken) {
+    const loginUrl = new URL("/login", request.url);
+    return NextResponse.redirect(loginUrl);
+  }
 
-  const publicPaths = [
-    '/login',
-    '/signup',
-    '/_next',
-    '/favicon.ico',
-    '/robots.txt',
-    '/manifest.json',
-    '/images',
-    '/fonts',
-    '/icons',
-  ]
-
-  const path = request.nextUrl.pathname
-
-  // console.log("path", path)
-
-  const isPublicPath = publicPaths.some((publicPath) =>
-    path.startsWith(publicPath)
-  )
-
-  // console.log("checking", isPublicPath , token)
-
-  // if (!isPublicPath && !token) {
-    
-  //   const loginUrl = new URL('/login', request.url)
-  //   return NextResponse.redirect(loginUrl)
-  // }
-
-  return NextResponse.next()
+  return NextResponse.next();
 }
 
 export const config = {
-  matcher: [   
-    '/((?!_next/static|_next/image|favicon.ico|robots.txt|.*\\.svg|.*\\.png).*)',
+  matcher: [
+    "/((?!api|_next/static|_next/image|favicon.ico|robots.txt|.*\\.svg|.*\\.png|.*\\.jpg|.*\\.ico).*)",
   ],
-}
+};

@@ -34,7 +34,7 @@ import {
 import { FcGoogle } from "react-icons/fc";
 import usePostData from "../../hooks/api/usePostData";
 import { useToast } from "@/hooks/use-toast";
-import { signIn } from "next-auth/react";
+import { useAuth } from "@/contexts/AuthContext";
 
 type formData = {
   firstName: string;
@@ -48,6 +48,7 @@ type Provider = "Google" | "Facebook" | "GitHub" | "LinkedIn";
 
 export default function SignupPage() {
   const router = useRouter();
+  const { setSession } = useAuth();
   const [phase, setPhase] = useState(1);
   const [error, setError] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -62,9 +63,7 @@ export default function SignupPage() {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [isLoading, setIsLoading] = useState(false);
 
-  const { mutate, isError, data } = usePostData<formData>(
-    "https://api.bizwapp.com/api/auth/signup"
-  );
+  const { mutate } = usePostData<formData>("/api/auth/signup");
 
   const handleChange = (e) => {
     setFormData({
@@ -137,18 +136,17 @@ export default function SignupPage() {
           title: "Success",
           description: data.message,
         });
-        console.log("Success:", data);
-        const user = { ...data.user, token: data.token };
-        localStorage.setItem("user", JSON.stringify(user));
+        setSession(data.user, data.token);
         router.push("/dashboard");
       },
       onError: (error) => {
         setIsLoading(false);
+        setError(error.message || "Signup failed");
         toast({
           title: "Error",
           description: error.message || "Something went wrong!",
+          variant: "destructive",
         });
-        console.error("Error:", error.message);
       },
     });
     setError("");

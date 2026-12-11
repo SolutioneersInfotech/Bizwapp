@@ -199,7 +199,7 @@ export default function ClientLayout({
   };
 
   const mutation = usePostData(
-    `https://api.bizwapp.com/api/auth/addContact/${userId}`
+    userId ? `/api/auth/addContact/${userId}` : "/api/auth/addContact"
   );
 
   const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
@@ -267,7 +267,7 @@ export default function ClientLayout({
                       </svg>
                     </div>
                     <span className="text-lg font-semibold">
-                      WhatsApp Business
+                      BizWapp
                     </span>
                   </div>
                   {/* <div className="relative">

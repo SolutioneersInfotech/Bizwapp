@@ -1,72 +1,123 @@
-import axios from "axios"
+import axios from "axios";
+import { API_BASE_URL, apiUrl } from "./config";
 
-// Create an axios instance with default config
+export const backendApi = axios.create({
+  baseURL: API_BASE_URL,
+  withCredentials: true,
+  headers: {
+    "Content-Type": "application/json",
+  },
+});
+
+backendApi.interceptors.request.use((config) => {
+  if (typeof window !== "undefined") {
+    const token = localStorage.getItem("token");
+    if (token && !config.headers.Authorization) {
+      config.headers.Authorization = `Bearer ${token}`;
+    }
+  }
+  return config;
+});
+
+export async function apiFetch<T = any>(
+  path: string,
+  options: RequestInit = {}
+): Promise<T> {
+  const token =
+    typeof window !== "undefined" ? localStorage.getItem("token") : null;
+
+  const headers = new Headers(options.headers || {});
+  if (!(options.body instanceof FormData) && !headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json");
+  }
+  if (token && !headers.has("Authorization")) {
+    headers.set("Authorization", `Bearer ${token}`);
+  }
+
+  const response = await fetch(apiUrl(path), {
+    ...options,
+    credentials: "include",
+    headers,
+  });
+
+  if (!response.ok) {
+    let errorMessage = `Request failed (${response.status})`;
+    try {
+      const errData = await response.json();
+      errorMessage = errData.message || errData.error || errorMessage;
+    } catch {
+      // ignore non-JSON error body
+    }
+    throw new Error(errorMessage);
+  }
+
+  return response.json();
+}
+
+// Legacy WhatsApp Cloud API client kept for backward compatibility
 const api = axios.create({
   headers: {
     "Content-Type": "application/json",
   },
-})
+});
 
-// Set the auth token when available
 export const setAuthToken = (token: string) => {
   if (token) {
-    api.defaults.headers.common["Authorization"] = `Bearer ${token}`
+    api.defaults.headers.common["Authorization"] = `Bearer ${token}`;
+    backendApi.defaults.headers.common["Authorization"] = `Bearer ${token}`;
   } else {
-    delete api.defaults.headers.common["Authorization"]
+    delete api.defaults.headers.common["Authorization"];
+    delete backendApi.defaults.headers.common["Authorization"];
   }
-}
+};
 
-// WhatsApp API endpoints
 export const whatsappApi = {
-  // Verify authentication and get business profile
   getBusinessProfile: async (phoneNumberId: string) => {
-    try {
-      const response = await api.get(`https://graph.facebook.com/v18.0/${phoneNumberId}/whatsapp_business_profile`)
-      return response.data
-    } catch (error) {
-      console.error("Error fetching business profile:", error)
-      throw error
-    }
+    const response = await api.get(
+      `https://graph.facebook.com/v18.0/${phoneNumberId}/whatsapp_business_profile`
+    );
+    return response.data;
   },
 
-  // Send a text message
-  sendTextMessage: async (phoneNumberId: string, to: string, message: string) => {
-    try {
-      const response = await api.post(`https://graph.facebook.com/v18.0/${phoneNumberId}/messages`, {
+  sendTextMessage: async (
+    phoneNumberId: string,
+    to: string,
+    message: string
+  ) => {
+    const response = await api.post(
+      `https://graph.facebook.com/v18.0/${phoneNumberId}/messages`,
+      {
         messaging_product: "whatsapp",
         recipient_type: "individual",
         to,
         type: "text",
         text: { body: message },
-      })
-      return response.data
-    } catch (error) {
-      console.error("Error sending message:", error)
-      throw error
-    }
+      }
+    );
+    return response.data;
   },
 
-  // Send bulk messages
-  sendBulkMessages: async (phoneNumberId: string, recipients: string[], message: string) => {
-    try {
-      const promises = recipients.map((recipient) => whatsappApi.sendTextMessage(phoneNumberId, recipient, message))
-      return Promise.all(promises)
-    } catch (error) {
-      console.error("Error sending  messages:", error)
-      throw error
-    }
+  sendBulkMessages: async (
+    phoneNumberId: string,
+    recipients: string[],
+    message: string
+  ) => {
+    const promises = recipients.map((recipient) =>
+      whatsappApi.sendTextMessage(phoneNumberId, recipient, message)
+    );
+    return Promise.all(promises);
   },
 
-  // Send a template message
   sendTemplateMessage: async (
     phoneNumberId: string,
     to: string,
     templateName: string,
     language = "en_US",
-    components: any[] = [],
+    components: any[] = []
   ) => {
-    try {
-      const response = await api.post(`https://graph.facebook.com/v18.0/${phoneNumberId}/messages`, {
+    const response = await api.post(
+      `https://graph.facebook.com/v18.0/${phoneNumberId}/messages`,
+      {
         messaging_product: "whatsapp",
         to,
         type: "template",
@@ -75,47 +126,31 @@ export const whatsappApi = {
           language: { code: language },
           components,
         },
-      })
-      return response.data
-    } catch (error) {
-      console.error("Error sending template message:", error)
-      throw error
-    }
+      }
+    );
+    return response.data;
   },
 
-  // Get approved templates
   getTemplates: async (whatsappBusinessAccountId: string) => {
-    try {
-      const response = await api.get(`https://graph.facebook.com/v18.0/${whatsappBusinessAccountId}/message_templates`)
-      return response.data
-    } catch (error) {
-      console.error("Error fetching templates:", error)
-      throw error
-    }
+    const response = await api.get(
+      `https://graph.facebook.com/v18.0/${whatsappBusinessAccountId}/message_templates`
+    );
+    return response.data;
   },
 
-  // Get message status
   getMessageStatus: async (messageId: string) => {
-    try {
-      const response = await api.get(`https://graph.facebook.com/v18.0/${messageId}`)
-      return response.data
-    } catch (error) {
-      console.error("Error fetching message status:", error)
-      throw error
-    }
+    const response = await api.get(
+      `https://graph.facebook.com/v18.0/${messageId}`
+    );
+    return response.data;
   },
 
-  // Get API errors
   getApiErrors: async (phoneNumberId: string) => {
-    try {
-      const response = await api.get(`https://graph.facebook.com/v18.0/${phoneNumberId}/errors`)
-      return response.data
-    } catch (error) {
-      console.error("Error fetching API errors:", error)
-      throw error
-    }
+    const response = await api.get(
+      `https://graph.facebook.com/v18.0/${phoneNumberId}/errors`
+    );
+    return response.data;
   },
-}
+};
 
-export default api
-
+export default api;

@@ -1,4 +1,5 @@
-import { useMutation, UseMutationResult } from '@tanstack/react-query';
+import { useMutation } from "@tanstack/react-query";
+import { apiFetch } from "@/lib/api";
 
 type SendMessageParams = {
   userId: string;
@@ -11,25 +12,13 @@ type SendMessageParams = {
 
 const useSendWhatsAppMessage = () => {
   return useMutation<any, Error, SendMessageParams>({
-    mutationFn:async ({ contacts, message , userId }: SendMessageParams) => {
-      console.log('Sending message...', { contacts, message , userId });
-      const response = await fetch('https://api.bizwapp.com/api/auth/SendingBulkContacts', {
-        method: 'POST',
-        headers: { 
-          'Content-Type': 'application/json',
-        },
-        credentials: "include",
-        body: JSON.stringify({ contacts, message , userId}),
+    mutationFn: async ({ contacts, message, userId }: SendMessageParams) => {
+      return apiFetch("/api/auth/SendingBulkContacts", {
+        method: "POST",
+        body: JSON.stringify({ contacts, message, userId }),
       });
-
-      if (!response.ok) {
-        throw new Error('Error sending WhatsApp message');
-      }
-
-      const data = await response.json();
-      return data;
     },
-});
+  });
 };
 
 export default useSendWhatsAppMessage;

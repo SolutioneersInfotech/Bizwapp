@@ -109,14 +109,9 @@ export default function ApiSettingsPage() {
   }
 
   const handleLogout = async () => {
-    await fetch("process.env.REACT_APP_BACKEND_URL/api/auth/logout", {
-      method: "POST",
-      credentials: "include",
-    });
-  
-    // Then redirect
+    await logout();
     window.location.href = "/login";
-  }
+  };
 
   if (authLoading) {
     return <div className="flex h-screen items-center justify-center">Loading...</div>

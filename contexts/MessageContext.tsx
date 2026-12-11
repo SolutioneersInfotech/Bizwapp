@@ -1,178 +1,163 @@
-"use client"
+"use client";
 
-import type React from "react"
-import { createContext, useContext, useState, useEffect } from "react"
-import type { Message, Contact } from "@/lib/types"
-// import { useAuth } from "./AuthContext"
-import { useToast } from "@/hooks/use-toast"
+import type React from "react";
+import { createContext, useContext, useState, useEffect } from "react";
+import type { Message, Contact } from "@/lib/types";
+import { useAuth } from "./AuthContext";
+import { apiFetch } from "@/lib/api";
+import { useToast } from "@/hooks/use-toast";
 
 interface MessageContextType {
-  messages: Record<string, Message[]> // Keyed by contact phone number
-  sendMessage: (to: string, message: string) => Promise<void>
-  sendBulkMessages: (recipients: string[], message: string) => Promise<void>
-  sendTemplateMessage: (to: string, templateName: string, components: any[]) => Promise<void>
-  getMessageHistory: (contactPhone: string) => Message[]
-  isLoading: boolean
-  currentContact: Contact | null
-  setCurrentContact: (contact: Contact | null) => void
+  messages: Record<string, Message[]>;
+  sendMessage: (to: string, message: string) => Promise<void>;
+  sendBulkMessages: (recipients: string[], message: string) => Promise<void>;
+  sendTemplateMessage: (to: string, templateName: string, components: any[]) => Promise<void>;
+  getMessageHistory: (contactPhone: string) => Message[];
+  isLoading: boolean;
+  currentContact: Contact | null;
+  setCurrentContact: (contact: Contact | null) => void;
 }
 
-const MessageContext = createContext<MessageContextType | undefined>(undefined)
+const MessageContext = createContext<MessageContextType | undefined>(undefined);
 
 export const MessageProvider = ({ children }: { children: React.ReactNode }) => {
-  const [messages, setMessages] = useState<Record<string, Message[]>>({})
-  const [isLoading, setIsLoading] = useState<boolean>(false)
-  const [currentContact, setCurrentContact] = useState<Contact | null>(null)
-  // const { authConfig } = useAuth()
-  const { toast } = useToast()
+  const [messages, setMessages] = useState<Record<string, Message[]>>({});
+  const [isLoading, setIsLoading] = useState<boolean>(false);
+  const [currentContact, setCurrentContact] = useState<Contact | null>(null);
+  const { authConfig, user } = useAuth();
+  const { toast } = useToast();
 
-  // Load messages from localStorage on mount
   useEffect(() => {
-    const savedMessages = localStorage.getItem("whatsapp_messages")
+    const savedMessages = localStorage.getItem("whatsapp_messages");
     if (savedMessages) {
       try {
-        setMessages(JSON.parse(savedMessages))
-      } catch (error) {
-        console.error("Error parsing saved messages:", error)
+        setMessages(JSON.parse(savedMessages));
+      } catch {
+        localStorage.removeItem("whatsapp_messages");
       }
     }
-  }, [])
+  }, []);
 
-  // Save messages to localStorage when they change
   useEffect(() => {
     if (Object.keys(messages).length > 0) {
-      localStorage.setItem("whatsapp_messages", JSON.stringify(messages))
+      localStorage.setItem("whatsapp_messages", JSON.stringify(messages));
     }
-  }, [messages])
+  }, [messages]);
 
   const sendMessage = async (to: string, message: string) => {
-    if (!authConfig) {
+    const senderId = authConfig?.phoneNumberId || user?.id;
+    if (!senderId) {
       toast({
         title: "Authentication required",
-        description: "Please authenticate with WhatsApp Cloud API first.",
+        description: "Please sign in or configure WhatsApp Cloud API first.",
         variant: "destructive",
-      })
-      return
+      });
+      return;
     }
 
-    setIsLoading(true)
+    setIsLoading(true);
     try {
-      // In a real app, this would call the WhatsApp API
-      // For this demo, we'll simulate a successful API call
-      const messageId = `msg_${Date.now()}`
+      await apiFetch("/api/auth/SendingBulkContacts", {
+        method: "POST",
+        body: JSON.stringify({
+          contacts: [{ phoneNumber: to, name: currentContact?.name || to }],
+          message,
+          userId: user?.id,
+        }),
+      });
 
-      // Add message to state
       const newMessage: Message = {
-        id: messageId,
-        from: authConfig.phoneNumberId,
+        id: `msg_${Date.now()}`,
+        from: senderId,
         to,
         type: "text",
         content: message,
         timestamp: new Date().toISOString(),
         status: "sent",
         direction: "outbound",
-      }
+      };
 
-      setMessages((prev) => {
-        const contactMessages = prev[to] || []
-        return {
-          ...prev,
-          [to]: [...contactMessages, newMessage],
-        }
-      })
-
-      // Simulate API call
-      setTimeout(() => {
-        // Update message status to delivered
-        setMessages((prev) => {
-          const contactMessages = prev[to] || []
-          return {
-            ...prev,
-            [to]: contactMessages.map((msg) => (msg.id === messageId ? { ...msg, status: "delivered" } : msg)),
-          }
-        })
-
-        // After another delay, update to read
-        setTimeout(() => {
-          setMessages((prev) => {
-            const contactMessages = prev[to] || []
-            return {
-              ...prev,
-              [to]: contactMessages.map((msg) => (msg.id === messageId ? { ...msg, status: "read" } : msg)),
-            }
-          })
-        }, 2000)
-      }, 1500)
+      setMessages((prev) => ({
+        ...prev,
+        [to]: [...(prev[to] || []), newMessage],
+      }));
 
       toast({
         title: "Message sent",
         description: "Your message has been sent successfully.",
-      })
-    } catch (error) {
-      console.error("Error sending message:", error)
+      });
+    } catch (error: any) {
       toast({
         title: "Failed to send message",
-        description: "There was an error sending your message. Please try again.",
+        description: error?.message || "There was an error sending your message.",
         variant: "destructive",
-      })
+      });
     } finally {
-      setIsLoading(false)
+      setIsLoading(false);
     }
-  }
+  };
 
   const sendBulkMessages = async (recipients: string[], message: string) => {
-    if (!authConfig) {
+    if (!user?.id && !authConfig) {
       toast({
         title: "Authentication required",
-        description: "Please authenticate with WhatsApp Cloud API first.",
+        description: "Please sign in first.",
         variant: "destructive",
-      })
-      return
+      });
+      return;
     }
 
-    setIsLoading(true)
+    setIsLoading(true);
     try {
-      // Send message to each recipient
-      for (const recipient of recipients) {
-        await sendMessage(recipient, message)
-      }
+      await apiFetch("/api/auth/SendingBulkContacts", {
+        method: "POST",
+        body: JSON.stringify({
+          contacts: recipients.map((phoneNumber) => ({ phoneNumber, name: phoneNumber })),
+          message,
+          userId: user?.id,
+        }),
+      });
 
       toast({
-        title: " messages sent",
+        title: "Messages sent",
         description: `Successfully sent messages to ${recipients.length} recipients.`,
-      })
-    } catch (error) {
-      console.error("Error sending  messages:", error)
+      });
+    } catch (error: any) {
       toast({
-        title: "Failed to send  messages",
-        description: "There was an error sending your messages. Please try again.",
+        title: "Failed to send messages",
+        description: error?.message || "There was an error sending your messages.",
         variant: "destructive",
-      })
+      });
     } finally {
-      setIsLoading(false)
+      setIsLoading(false);
     }
-  }
+  };
 
-  const sendTemplateMessage = async (to: string, templateName: string, components: any[] = []) => {
-    if (!authConfig) {
+  const sendTemplateMessage = async (
+    to: string,
+    templateName: string,
+    components: any[] = []
+  ) => {
+    const senderId = authConfig?.phoneNumberId || user?.id;
+    if (!senderId) {
       toast({
         title: "Authentication required",
-        description: "Please authenticate with WhatsApp Cloud API first.",
+        description: "Please sign in first.",
         variant: "destructive",
-      })
-      return
+      });
+      return;
     }
 
-    setIsLoading(true)
+    setIsLoading(true);
     try {
-      // In a real app, this would call the WhatsApp API
-      // For this demo, we'll simulate a successful API call
-      const messageId = `msg_${Date.now()}`
+      await apiFetch("/api/auth/send-template", {
+        method: "POST",
+        body: JSON.stringify({ to, templateName, components }),
+      });
 
-      // Add message to state
       const newMessage: Message = {
-        id: messageId,
-        from: authConfig.phoneNumberId,
+        id: `msg_${Date.now()}`,
+        from: senderId,
         to,
         type: "template",
         content: `Template: ${templateName}`,
@@ -180,47 +165,31 @@ export const MessageProvider = ({ children }: { children: React.ReactNode }) => 
         status: "sent",
         direction: "outbound",
         metadata: { templateName, components },
-      }
+      };
 
-      setMessages((prev) => {
-        const contactMessages = prev[to] || []
-        return {
-          ...prev,
-          [to]: [...contactMessages, newMessage],
-        }
-      })
-
-      // Simulate API call
-      setTimeout(() => {
-        // Update message status to delivered
-        setMessages((prev) => {
-          const contactMessages = prev[to] || []
-          return {
-            ...prev,
-            [to]: contactMessages.map((msg) => (msg.id === messageId ? { ...msg, status: "delivered" } : msg)),
-          }
-        })
-      }, 1500)
+      setMessages((prev) => ({
+        ...prev,
+        [to]: [...(prev[to] || []), newMessage],
+      }));
 
       toast({
         title: "Template message sent",
         description: `Your template "${templateName}" has been sent successfully.`,
-      })
-    } catch (error) {
-      console.error("Error sending template message:", error)
+      });
+    } catch (error: any) {
       toast({
         title: "Failed to send template message",
-        description: "There was an error sending your template message. Please try again.",
+        description: error?.message || "There was an error sending your template message.",
         variant: "destructive",
-      })
+      });
     } finally {
-      setIsLoading(false)
+      setIsLoading(false);
     }
-  }
+  };
 
   const getMessageHistory = (contactPhone: string): Message[] => {
-    return messages[contactPhone] || []
-  }
+    return messages[contactPhone] || [];
+  };
 
   return (
     <MessageContext.Provider
@@ -237,14 +206,13 @@ export const MessageProvider = ({ children }: { children: React.ReactNode }) => 
     >
       {children}
     </MessageContext.Provider>
-  )
-}
+  );
+};
 
 export const useMessages = () => {
-  const context = useContext(MessageContext)
+  const context = useContext(MessageContext);
   if (context === undefined) {
-    throw new Error("useMessages must be used within a MessageProvider")
+    throw new Error("useMessages must be used within a MessageProvider");
   }
-  return context
-}
-
+  return context;
+};

@@ -1,23 +1,23 @@
-// hooks/usePutData.ts
-import { useMutation, useQueryClient } from "@tanstack/react-query"
-import axios from "axios"
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { backendApi } from "@/lib/api";
 
-const usePutData = (url: string) => {
-  const queryClient = useQueryClient()
+const usePutData = (url: string, invalidateKey?: string[]) => {
+  const queryClient = useQueryClient();
 
   return useMutation({
     mutationFn: async (data: any) => {
-      const response = await axios.put(url, data, { withCredentials: true })
-      return response.data
+      const response = await backendApi.put(url, data);
+      return response.data;
     },
     onSuccess: () => {
-      // automatically refetch data after PUT
-      queryClient.invalidateQueries()
+      if (invalidateKey) {
+        queryClient.invalidateQueries({ queryKey: invalidateKey });
+      }
     },
     onError: (error) => {
-      console.error("PUT request failed:", error)
+      console.error("PUT request failed:", error);
     },
-  })
-}
+  });
+};
 
-export default usePutData
+export default usePutData;

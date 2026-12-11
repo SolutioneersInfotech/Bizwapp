@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { apiFetch } from "@/lib/api";
 
 const useDelete = (baseUrl) => {
   const [loading, setLoading] = useState(false);
@@ -11,24 +12,16 @@ const useDelete = (baseUrl) => {
     setSuccess(false);
 
     try {
-      const response = await fetch(`${baseUrl}`, {
-        method: "DELETE",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        credentials: "include",
-      });
+      const targetUrl = id && !String(baseUrl).endsWith(`/${id}`)
+        ? `${baseUrl}/${id}`
+        : baseUrl;
 
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(data.message || "Something went wrong");
-      }
-
+      const data = await apiFetch(targetUrl, { method: "DELETE" });
       setSuccess(true);
       return data;
     } catch (err) {
       setError(err.message || "Unknown error");
+      throw err;
     } finally {
       setLoading(false);
     }
@@ -38,4 +31,3 @@ const useDelete = (baseUrl) => {
 };
 
 export default useDelete;
- 

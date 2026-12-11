@@ -23,7 +23,8 @@ import {
 import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import useSendWhatsAppMessage from "@/hooks/api/useSendWhatsAppMessage ";
-import { Socket } from "dgram";
+import { io, type Socket } from "socket.io-client";
+import { SOCKET_URL } from "@/lib/config";
 
 import {
   Archive,
@@ -48,7 +49,6 @@ import {
   UserPlus,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { io } from "socket.io-client";
 import EmojiPicker from "./ui/emoji-picker";
 
 interface Message {
@@ -121,77 +121,67 @@ const ChatWindow: React.FC<ChatWindowProps> = ({
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const socketRef = useRef<Socket | null>(null);
+  const selectedPhoneRef = useRef<string | undefined>(selectedPhone);
+  selectedPhoneRef.current = selectedPhone;
   const fileInputRef = useRef<HTMLInputElement>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
-    const [showPicker, setShowPicker] = useState(false);
+  const [showMessageSearch, setShowMessageSearch] = useState(false);
+  const [messageSearch, setMessageSearch] = useState("");
 
   const [newMessage, setNewMessage] = useState("");
-  const [userId, setUserId] = useState(null);
-
-  useEffect(()=>{
-    const userData = JSON.parse(localStorage.getItem('user'));
-    if (userData) {
-      const id = userData.id || userData.user?._id || null;
-      setUserId(id);
-    }
-  },[]);
+  const [userId, setUserId] = useState<string | null>(null);
 
   useEffect(() => {
-    socketRef.current = io("https://bizwapp-backend-2.onrender.com", {
+    try {
+      const raw = localStorage.getItem("user");
+      if (raw) {
+        const userData = JSON.parse(raw);
+        const id = userData?.id || userData?.user?._id || null;
+        setUserId(id);
+      }
+    } catch {
+      // ignore invalid JSON
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!userId) return;
+    const token = typeof window !== "undefined" ? localStorage.getItem("token") : null;
+
+    const socket = io(SOCKET_URL, {
       withCredentials: true,
+      auth: token ? { token } : undefined,
       transports: ["websocket", "polling"],
     });
+    socketRef.current = socket;
 
-    socketRef.current.on("newMessage", (msg) => {
-      console.log("📩 New message received:", msg);
+    socket.on("connect", () => {
+      socket.emit("join", userId);
+    });
 
-      if (selectedPhone && msg.phoneNumber === selectedPhone) {
-        setMessage((prevMessages) => [...prevMessages, msg]);
+    socket.on("newMessage", (msg) => {
+      if (selectedPhoneRef.current && msg.phoneNumber === selectedPhoneRef.current) {
+        setMessage((prevMessages: any[]) => [...(prevMessages || []), msg]);
       }
-
-      setConversationHistory((prev) => {
-        const existingIndex = prev.findIndex(
-          (c) => c.phoneNumber === msg.phoneNumber
-        );
-
-        if (existingIndex >= 0) {
-          const updated = [...prev];
-          updated[existingIndex] = {
-            ...updated[existingIndex],
-            lastMessage: msg.text || msg.body,
-            timestamp: msg.timestamp,
-            unread:
-              selectedPhone !== msg.phoneNumber
-                ? (updated[existingIndex].unread || 0) + 1
-                : updated[existingIndex].unread,
-          };
-          return updated;
-        } else {
-          // Add new conversation
-          return [
-            {
-              phoneNumber: msg.phoneNumber,
-              name: msg.name || msg.phoneNumber,
-              lastMessage: msg.text || msg.body,
-              timestamp: msg.timestamp,
-              unread: 1,
-            },
-            ...prev,
-          ];
-        }
-      });
     });
 
     return () => {
-      socketRef.current?.disconnect();
+      socket.disconnect();
+      socketRef.current = null;
     };
-  }, [selectedPhone, setMessage]);
+  }, [userId, setMessage]);
 
   const sortedMessages = useMemo(() => {
-    return [...message].sort(
-      (a, b) => new Date(a.timestamp) - new Date(b.timestamp)
+    const list = Array.isArray(message) ? message : Array.isArray(messages) ? messages : [];
+    const filtered = messageSearch.trim()
+      ? list.filter((m: any) =>
+          (m.message || "").toLowerCase().includes(messageSearch.toLowerCase())
+        )
+      : list;
+    return [...filtered].sort(
+      (a: any, b: any) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime()
     );
-  }, [message]);
+  }, [message, messages, messageSearch]);
 
   useEffect(() => {
     if (messagesEndRef.current) {
@@ -199,16 +189,16 @@ const ChatWindow: React.FC<ChatWindowProps> = ({
     }
   }, [sortedMessages]);
 
-  useEffect(()=>{
-    // setMessage((prev) => [...prev, template.content]);
+  useEffect(() => {
+    if (!template?.content) return;
     const messageToSend = {
       message: template.content,
-      name: "user", // or however you identify the sender
+      name: "user",
       timestamp: new Date().toISOString(),
       direction: "outbound",
     };
-    setMessage((prev) => [...prev, messageToSend]);
-  }, [template.content])
+    setMessage((prev: any[]) => [...(prev || []), messageToSend]);
+  }, [template?.content, setMessage]);
 
 
   const { mutate, isLoading, data } = useSendWhatsAppMessage();
@@ -279,7 +269,23 @@ const ChatWindow: React.FC<ChatWindowProps> = ({
               </div>
             </div>
             <div className="flex items-center gap-1">
-              <Button variant="ghost" size="icon">
+              {showMessageSearch && (
+                <Input
+                  value={messageSearch}
+                  onChange={(e) => setMessageSearch(e.target.value)}
+                  placeholder="Search messages..."
+                  className="h-8 w-44 text-xs"
+                />
+              )}
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label="Search messages"
+                onClick={() => {
+                  setShowMessageSearch((prev) => !prev);
+                  if (showMessageSearch) setMessageSearch("");
+                }}
+              >
                 <Search className="h-4 w-4" />
               </Button>
               <DropdownMenu>
@@ -343,26 +349,26 @@ const ChatWindow: React.FC<ChatWindowProps> = ({
                   <p>No messages yet. Start a conversation!</p>
                 </div>
               ) : (
-                sortedMessages.map((message) => (
+                sortedMessages.map((msg: any, idx: number) => (
                   <div
-                    key={message.timestamp}
+                    key={msg._id || `${msg.timestamp}-${idx}`}
                     className={`flex ${
-                      message.direction === "outbound"
+                      msg.direction === "outbound"
                         ? "justify-end"
                         : "justify-start"
                     }`}
                   >
                     <div
-                      className={`max-w-[80%] rounded-lg p-3 ${
-                        message.direction === "outbound"
-                          ? "bg-primary text-primary-foreground"
-                          : "bg-muted"
+                      className={`max-w-[80%] rounded-2xl px-4 py-2.5 shadow-sm ${
+                        msg.direction === "outbound"
+                          ? "bg-primary text-primary-foreground rounded-br-sm"
+                          : "bg-muted text-foreground rounded-bl-sm"
                       }`}
                     >
-                      <p className="text-sm">{message.message}</p>
-                      <div className="mt-1 flex items-center justify-end gap-1 text-xs opacity-70">
+                      <p className="text-sm leading-relaxed whitespace-pre-wrap">{msg.message}</p>
+                      <div className="mt-1 flex items-center justify-end gap-1 text-[11px] opacity-70">
                         <span>
-                          {new Date(message.timestamp).toLocaleTimeString(
+                          {new Date(msg.timestamp).toLocaleTimeString(
                             "en-US",
                             {
                               hour: "2-digit",
@@ -371,15 +377,15 @@ const ChatWindow: React.FC<ChatWindowProps> = ({
                             }
                           )}
                         </span>
-                        {message.direction === "outbound" && (
+                        {msg.direction === "outbound" && (
                           <span>
-                            {message.status === "sent" && (
+                            {msg.status === "sent" && (
                               <Check className="h-3 w-3" />
                             )}
-                            {message.status === "delivered" && (
+                            {msg.status === "delivered" && (
                               <Check className="h-3 w-3" />
                             )}
-                            {message.status === "read" && (
+                            {msg.status === "read" && (
                               <CheckCircle className="h-3 w-3" />
                             )}
                           </span>
@@ -394,7 +400,7 @@ const ChatWindow: React.FC<ChatWindowProps> = ({
           </div>
 
           {/* Message Input */}
-          <div className="border-t px-4 py-4 mt-10 relative sticky bottom-0 bg-white ">
+          <div className="border-t px-4 py-3 relative sticky bottom-0 bg-background">
             <div className="flex items-center gap-2">
               <Button
                 variant="ghost"
@@ -404,29 +410,29 @@ const ChatWindow: React.FC<ChatWindowProps> = ({
                 <Paperclip className="h-4 w-4" />
               </Button>
               {open && (
-                <div className="absolute bottom-14 right-16 bg-white rounded-lg shadow-lg p-2 w-40 z-50">
+                <div className="absolute bottom-16 left-4 bg-popover text-popover-foreground border rounded-lg shadow-lg p-1.5 w-44 z-50">
                   <div
                     onClick={handleDocumentUpload}
-                    className="flex items-center gap-2 px-3 py-2 rounded hover:bg-gray-100 cursor-pointer"
+                    className="flex items-center gap-2 px-3 py-2 rounded-md hover:bg-muted cursor-pointer"
                   >
-                    <File className="w-4 h-4 text-gray-600" />
+                    <File className="w-4 h-4 text-muted-foreground" />
                     <span className="text-sm">Document</span>
                   </div>
                   <div
                     onClick={handleImageUpload}
-                    className="flex items-center gap-2 px-3 py-2 rounded hover:bg-gray-100 cursor-pointer"
+                    className="flex items-center gap-2 px-3 py-2 rounded-md hover:bg-muted cursor-pointer"
                   >
-                    <ImageIcon className="w-4 h-4 text-gray-600" />
+                    <ImageIcon className="w-4 h-4 text-muted-foreground" />
                     <span className="text-sm">Gallery</span>
                   </div>
                   <div
                     onClick={() => {
-                      handleOpenCamera();
+                      imageInputRef.current?.click();
                       setOpen(false);
                     }}
-                    className="flex items-center gap-2 px-3 py-2 rounded hover:bg-gray-100 cursor-pointer"
+                    className="flex items-center gap-2 px-3 py-2 rounded-md hover:bg-muted cursor-pointer"
                   >
-                    <Camera className="w-4 h-4 text-gray-600" />
+                    <Camera className="w-4 h-4 text-muted-foreground" />
                     <span className="text-sm">Camera</span>
                   </div>
                 </div>

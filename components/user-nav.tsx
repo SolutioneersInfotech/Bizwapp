@@ -17,42 +17,30 @@ import { useEffect, useState } from "react"
 import ProfileAvatar from "./profileAvatar"
 
 export function UserNav() {
-  const [user, setUser]= useState({
-    firstName:"",
-    lastName:"",
-    email:""
+  const { logout } = useAuth();
+  const [user, setUser] = useState({
+    firstName: "",
+    lastName: "",
+    email: "",
   });
 
-    const router = useRouter();
+  const router = useRouter();
 
+  const handleLogout = async () => {
+    await logout();
+    router.push("/login");
+  };
 
-
- const handleLogout = async () => {
-
-  try {
-    const response = await fetch("https://api.bizwapp.com/api/auth/logout", {
-      method: "POST",
-      credentials: "include",
-    });
-
-    if (response.ok) {
-      router.push("/login");
-    } else {
-      console.error("Logout failed");
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem("user");
+      if (raw) {
+        setUser(JSON.parse(raw));
+      }
+    } catch {
+      // ignore invalid JSON
     }
-  } catch (error) {
-    console.error("Error during logout:", error);
-  }
-};
-
-
-  useEffect(()=>{
-    const user = localStorage.getItem("user");
-    if(user){
-      const parsedUser = JSON.parse(user)
-      setUser(parsedUser);
-    }
-  },[])
+  }, []);
   
   const initials = `${user?.firstName?.[0] || " "}${user?.lastName?.[0] || "" }`
 
@@ -77,11 +65,11 @@ export function UserNav() {
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
         <DropdownMenuGroup>
-          <DropdownMenuItem>
+          <DropdownMenuItem onClick={() => router.push("/settings")}>
             <User className="mr-2 h-4 w-4" />
             <span>Profile</span>
           </DropdownMenuItem>
-          <DropdownMenuItem>
+          <DropdownMenuItem onClick={() => router.push("/settings")}>
             <Settings className="mr-2 h-4 w-4" />
             <span>Settings</span>
           </DropdownMenuItem>

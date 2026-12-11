@@ -1,34 +1,22 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { apiFetch } from "@/lib/api";
 
-const usePutData= async ({id , updatedData  })=>{
-    console.log("Sending PUT request to update contact:", id, updatedData);
-    const response = await fetch(`https://api.bizwapp.com/api/auth/updateContact/${id}`,{
-        method:'PUT',
-        headers:{
-            "Content-Type" :'application/json'
-            },
-            credentials: "include",
-        body: JSON.stringify(updatedData)
-        });
-        
-        if(!response.ok){
-            throw new Error("Failed to update data.") 
-        }
-        return response.json()
+const updateContactFn = async ({ id, updatedData }) => {
+  return apiFetch(`/api/auth/updateContact/${id}`, {
+    method: "PUT",
+    body: JSON.stringify(updatedData),
+  });
 };
 
+const useUpdateContact = () => {
+  const queryClient = useQueryClient();
 
-    const useUpdateContact = () => {
-    const queryClient = useQueryClient();
-  
-    return useMutation({
-      mutationFn: usePutData,
-      onSuccess: () => {
-        queryClient.invalidateQueries(["contacts"]); // Refresh contacts list
-      },
-    });
-  };
+  return useMutation({
+    mutationFn: updateContactFn,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["contacts"] });
+    },
+  });
+};
 
 export default useUpdateContact;
-
-

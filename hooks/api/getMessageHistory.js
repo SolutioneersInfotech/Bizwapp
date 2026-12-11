@@ -1,27 +1,16 @@
 import { useQuery } from "@tanstack/react-query";
+import { apiFetch } from "@/lib/api";
 
 const fetchMessageHistory = async ({ queryKey }) => {
-  const [,userId ,  phoneNumber] = queryKey;
-
-  const response = await fetch(`https://api.bizwapp.com/api/auth/gettingConversations/${userId}/${phoneNumber}`, {
-    method: "GET",
-    headers: {
-      "Content-Type": "application/json",
-    },
-  });
-
-  if (!response.ok) {
-    throw new Error("Failed to fetch message history");
-  } 
-
-  return response.json();
+  const [, _userId, phoneNumber] = queryKey;
+  return apiFetch(`/api/auth/gettingConversations/${encodeURIComponent(phoneNumber)}`);
 };
 
-const useMessageHistory = (userId , phoneNumber) => {
+const useMessageHistory = (userId, phoneNumber) => {
   return useQuery({
-    queryKey: ["messageHistory", userId, phoneNumber], // ✅ userId bhi add karo
+    queryKey: ["messageHistory", userId, phoneNumber],
     queryFn: fetchMessageHistory,
-    enabled: !!userId && !!phoneNumber, // ✅ Dono required hain
+    enabled: Boolean(userId && phoneNumber),
     staleTime: 0,
   });
 };

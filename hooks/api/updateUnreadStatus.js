@@ -1,29 +1,17 @@
-import { useMutation } from '@tanstack/react-query';
+import { useMutation } from "@tanstack/react-query";
+import { apiFetch } from "@/lib/api";
 
-const updateUnreadByPhoneNumber = async (phoneNumber)=>{
-    console.log("phoneNumber. ", phoneNumber)
-    const response = await fetch('https://api.bizwapp.com/api/auth/changeUnreadStatus',
-        {
-            method:"PUT",
-            headers:{
-                'Content-Type':"application/json"
-            },
-            credentials: "include",
-            body:JSON.stringify({phoneNumber})
-        }
-    )
+const updateUnreadByPhoneNumber = async (phoneNumber) => {
+  return apiFetch("/api/auth/changeUnreadStatus", {
+    method: "PUT",
+    body: JSON.stringify({ phoneNumber }),
+  });
+};
 
-    if(!response.ok){
-        throw new Error('failed to update unread. ')
-    }
-
-    return response.json;
-}
-
-const useUpdateUnread =()=>{
-    return useMutation({
-        mutationFn: updateUnreadByPhoneNumber
-    })
-}
+const useUpdateUnread = () => {
+  return useMutation({
+    mutationFn: updateUnreadByPhoneNumber,
+  });
+};
 
 export default useUpdateUnread;

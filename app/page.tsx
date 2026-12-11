@@ -57,7 +57,7 @@ export default function LandingPage() {
         </h1>
         <p className="text-xl text-muted-foreground">
           Connect with customers, automate responses, and manage
-          conversations all in one place with our WhatsApp Business
+          conversations all in one place with our BizWapp
           Messaging platform.
         </p>
         <div className="flex flex-col sm:flex-row gap-4">
@@ -79,7 +79,7 @@ export default function LandingPage() {
         <div className="relative w-full max-w-md aspect-square">
           <Image
         src="/bizwapp_poster_1.png"
-        alt="Whatsapp Business Messaging"
+        alt="BizWapp Messaging"
         width={500}
         height={500}
         className="object-contain"

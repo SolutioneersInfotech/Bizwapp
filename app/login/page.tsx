@@ -26,11 +26,11 @@ import { Loader2, AlertCircle, Github, Linkedin, Facebook } from "lucide-react";
 import { FcGoogle } from "react-icons/fc";
 import usePostData from "@/hooks/api/usePostData";
 import { useToast } from "@/hooks/use-toast";
-import { signIn } from "next-auth/react";
+import { apiUrl } from "@/lib/config";
 
 export default function LoginPage() {
   const router = useRouter();
-  const { login } = useAuth();
+  const { setSession } = useAuth();
   const [formData, setFormData] = useState({
     identifier: "",
     password: "",
@@ -48,9 +48,7 @@ export default function LoginPage() {
     }));
   };
 
-  const { mutate, isError, data } = usePostData(
-    "https://api.bizwapp.com/api/auth/login"
-  );
+  const { mutate } = usePostData("/api/auth/logIn");
 
   const { toast } = useToast();
 
@@ -85,21 +83,17 @@ export default function LoginPage() {
               title: "Success",
               description: data.message,
             });
-            console.log("Success:", data);
-        const user = { ...data.user, token: data.token };
-        localStorage.setItem("user", JSON.stringify(user));
-            setTimeout(() => {
-              router.push("/dashboard");
-            }, 500);
-            console.log("Login Success:", data);
+            setSession(data.user, data.token);
+            router.push("/dashboard");
           },
           onError: (error) => {
             setIsLoading(false);
+            setError(error.message || "Invalid credentials");
             toast({
               title: "Error",
               description: error.message || "Something went wrong!",
+              variant: "destructive",
             });
-            console.error("Error:", error.message);
           },
         }
       );
@@ -110,19 +104,11 @@ export default function LoginPage() {
   };
 
   const handleGoogleLogin = () => {
-  window.location.href = 'https://bizwapp-backend-production.up.railway.app/api/auth/auth/google';
-};
-  
-const handleFacebookLogin = () => {
-    window.location.href = "https://bizwapp-backend-2.onrender.com/api/auth/auth/facebook";
+    window.location.href = apiUrl("/api/auth/auth/google");
   };
 
-  const handleSocialLogin = async (provider: string) => {
-    try {
-      await signIn(provider.toLowerCase(), { callbackUrl: "/dashboard" });
-    } catch (err) {
-      setError(`${provider} login failed. Please try again.`);
-    }
+  const handleFacebookLogin = () => {
+    window.location.href = apiUrl("/api/auth/auth/facebook");
   };
 
   return (

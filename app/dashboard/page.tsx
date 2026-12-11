@@ -76,13 +76,15 @@ export default function DashboardPage() {
   //Add a separate effect for refreshing analytics only once
 
   useEffect(() => {
-    const fetchUser = async () => {
-      const userData = await localStorage.getItem("user");
-      const parsedUser = await JSON.parse(userData);
-      const id = parsedUser.id || parsedUser.user?._id || null;
+    try {
+      const userData = localStorage.getItem("user");
+      if (!userData) return;
+      const parsedUser = JSON.parse(userData);
+      const id = parsedUser?.id || parsedUser?.user?._id || null;
       setUserId(id);
-    };
-    fetchUser();
+    } catch {
+      // ignore invalid JSON
+    }
   }, []);
 
   useEffect(() => {
@@ -111,8 +113,6 @@ export default function DashboardPage() {
     return <DashboardSkeleton />;
   }
 
-  console.log("messages", messages);
-
   return (
     <div className="flex flex-col">
       <div className="flex-1 space-y-4 px-4 pt-4 sm:px-6 sm:pt-6 md:p-8">
@@ -131,9 +131,15 @@ export default function DashboardPage() {
         <Tabs defaultValue="overview" className="space-y-4">
           <TabsList className="flex flex-wrap gap-2 mb-12 md:mb-0">
             <TabsTrigger value="overview">Overview</TabsTrigger>
-            {/* <TabsTrigger value="analytics">Analytics</TabsTrigger> */}
-            <TabsTrigger value="reports">Reports</TabsTrigger>
-            <TabsTrigger value="notifications">Notifications</TabsTrigger>
+            <TabsTrigger value="reports" onClick={() => router.push("/reports")}>
+              Reports
+            </TabsTrigger>
+            <TabsTrigger
+              value="notifications"
+              onClick={() => router.push("/notifications")}
+            >
+              Notifications
+            </TabsTrigger>
           </TabsList>
 
           <TabsContent value="overview" className="space-y-4">

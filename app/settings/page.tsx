@@ -58,15 +58,20 @@ export default function SettingsPage() {
   });
 
   useEffect(() => {
-    const storedUser = JSON.parse(localStorage.getItem("user"));
-    if (storedUser) {
-      const { firstName, lastName, email, phone, profileBio } = storedUser;
-      setUser({
-        fullName: `${firstName} ${lastName}`,
-        email,
-        phone,
-        profileBio,
-      });
+    try {
+      const raw = localStorage.getItem("user");
+      if (raw) {
+        const storedUser = JSON.parse(raw);
+        const { firstName = "", lastName = "", email = "", phone = "", profileBio = "" } = storedUser || {};
+        setUser({
+          fullName: `${firstName} ${lastName}`.trim(),
+          email,
+          phone,
+          profileBio,
+        });
+      }
+    } catch {
+      // ignore invalid JSON
     }
   }, []);
 
@@ -176,12 +181,7 @@ export default function SettingsPage() {
   };
 
   const handleLogout = async () => {
-    await fetch("https://api.bizwapp.com/api/auth/logout", {
-      method: "POST",
-      credentials: "include",
-    });
-
-    // Then redirect
+    await logout();
     window.location.href = "/login";
   };
 
@@ -232,7 +232,15 @@ export default function SettingsPage() {
                 <div className="md:w-1/3 flex flex-col items-center">
                   <div className="relative">
                     <div className="w-32 h-32 rounded-full bg-primary/10 flex items-center justify-center text-4xl font-semibold text-primary">
-                      JD
+                      {user.fullName
+                        ? user.fullName
+                            .split(" ")
+                            .filter(Boolean)
+                            .map((n) => n[0])
+                            .join("")
+                            .slice(0, 2)
+                            .toUpperCase()
+                        : "BW"}
                     </div>
                     {/* <Button
                       size="sm"

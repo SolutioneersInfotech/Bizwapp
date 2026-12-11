@@ -67,63 +67,7 @@ import deleteMultipleContacts from "../../hooks/api/deleteMultipleContacts"
 
 export default function ContactsPage() {
   const { toast } = useToast();
-  const [contacts, setContacts] = useState([
-    {
-      id: 1,
-      name: "Sarah Johnson",
-      initials: "SJ",
-      email: "sarah.j@example.com",
-      avatar: "/placeholder.svg?height=32&width=32",
-      phone: "+1 (555) 123-4567",
-      tags: ["Customer", "Premium"],
-      lastContact: "Today",
-      status: "Active",
-    },
-    {
-      id: 2,
-      name: "Michael Chen",
-      initials: "MC",
-      email: "michael.c@example.com",
-      avatar: "/placeholder.svg?height=32&width=32",
-      phone: "+1 (555) 987-6543",
-      tags: ["Customer", "Support"],
-      lastContact: "Yesterday",
-      status: "Active",
-    },
-    {
-      id: 3,
-      name: "Emily Rodriguez",
-      initials: "ER",
-      email: "emily.r@example.com",
-      avatar: "/placeholder.svg?height=32&width=32",
-      phone: "+1 (555) 234-5678",
-      tags: ["Lead", "Retail"],
-      lastContact: "3 days ago",
-      status: "Inactive",
-    },
-    {
-      id: 4,
-      name: "David Kim",
-      initials: "DK",
-      email: "david.k@example.com",
-      avatar: "/placeholder.svg?height=32&width=32",
-      phone: "+1 (555) 876-5432",
-      tags: ["Customer", "Enterprise"],
-      lastContact: "1 week ago",
-      status: "Active",
-    },
-    {
-      id: 5,
-      name: "Lisa Wang",
-      initials: "LW",
-      email: "lisa.w@example.com",
-      avatar: "/placeholder.svg?height=32&width=32",
-      phone: "+1 (555) 345-6789",
-      tags: ["Lead", "E-commerce"],
-      lastContact: "2 weeks ago",
-      status: "Inactive",
-    },
-  ]);
+  const [contacts, setContacts] = useState<any[]>([]);
 
   const [searchQuery, setSearchQuery] = useState("");
   const [googleSheetLink, setGoogleSheetLink] = useState("");
@@ -240,7 +184,7 @@ export default function ContactsPage() {
     loading,
     error,
     refetch,
-  } = useGetContacts(`https://api.bizwapp.com/api/auth/getContacts/${userId}`);
+  } = useGetContacts(userId ? `/api/auth/getContacts/${userId}` : null);
 
   const updateContactMutation = useUpdateContact();
 
@@ -310,8 +254,10 @@ export default function ContactsPage() {
             row.NAME ||
             row["Full Name"] ||
             `Contact ${index + 1}`;
-          const phone = row.phone || row["Phone Number"];
-          row.Phone ||
+          const phone =
+            row.phone ||
+            row["Phone Number"] ||
+            row.Phone ||
             row.PHONE ||
             row.phoneNumber ||
             row.PhoneNumber ||
@@ -363,7 +309,7 @@ export default function ContactsPage() {
   };
 
   const { mutate, isError, data } = usePostData(
-    `https://bizwapp-backend-2.onrender.com/api/auth/addContact/${userId}`
+    userId ? `/api/auth/addContact/${userId}` : "/api/auth/addContact"
   );
 
   // Handle import confirmation

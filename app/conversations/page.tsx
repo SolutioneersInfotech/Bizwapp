@@ -72,7 +72,6 @@ import ConversationList from "@/components/ConversationList";
 import ChatWindow from "@/components/ChatArea";
 import axios from "axios";
 import usePostData from "@/hooks/api/usePostData";
-import { log } from "console";
 
 export default function ConversationsPage() {
   const router = useRouter();
@@ -123,22 +122,21 @@ export default function ConversationsPage() {
   const [isSendingTemplates, setIsSendingTemplates] = useState(false);
 
   useEffect(() => {
-    const fetchUser = async () => {
-      const userData = await localStorage.getItem("user");
-      const parsedUser = await JSON.parse(userData);
-      const id = parsedUser.id || parsedUser.user?._id || null;
+    try {
+      const userData = localStorage.getItem("user");
+      if (!userData) return;
+      const parsedUser = JSON.parse(userData);
+      const id = parsedUser?.id || parsedUser?.user?._id || null;
       setUserId(id);
-    };
-    fetchUser();
+    } catch {
+      // ignore invalid JSON
+    }
   }, []);
 
-  useEffect(() => {
-    console.log("userId", userId);
-  }, [userId]);
-
-  const { data: getAllConversation } = useGetAllConversation(userId, {
-    enabled: !!userId,
-  });
+  const { data: getAllConversation } = useGetAllConversation(
+    userId,
+    Boolean(userId)
+  );
 
   useEffect(() => {
     setConversationHistory(getAllConversation?.conversations);
@@ -170,30 +168,41 @@ export default function ConversationsPage() {
   const { data: whatsappTemplates } = useWhatsAppTemplates();
 
   useEffect(() => {
-    let result = [...conversations];
+    let result = Array.isArray(uniqueConversations) ? [...uniqueConversations] : [];
 
     if (activeTab === "unread") {
-      result = result.filter((conversation) => conversation.unread > 0);
+      result = result.filter((c: any) => c.unread > 0 || c.unread === true);
     } else if (activeTab === "archived") {
-      result = result.filter((conversation) => conversation.archived);
+      result = result.filter((c: any) => c.archived);
     }
-  }, [searchQuery, activeTab]);
+
+    if (searchQuery.trim()) {
+      const q = searchQuery.toLowerCase();
+      result = result.filter(
+        (c: any) =>
+          (c.name || "").toLowerCase().includes(q) ||
+          (c.phoneNumber || c.phone || "").toLowerCase().includes(q)
+      );
+    }
+
+    setFilteredConversations(result);
+  }, [searchQuery, activeTab, uniqueConversations]);
 
   const {
     data: getContacts,
     loading,
     error,
-  } = useGetContacts(`https://api.bizwapp.com/api/auth/getContacts/${userId}`);
+  } = useGetContacts(userId ? `/api/auth/getContacts/${userId}` : null);
 
   useEffect(() => {
     setContact(getContacts);
   }, [getContacts]);
 
   useEffect(() => {
-    if (contacts && contacts.contacts) {
-      setFilteredConversations(contacts.contacts);
+    if (contacts && (contacts as any).contacts && uniqueConversations.length === 0) {
+      setFilteredConversations((contacts as any).contacts);
     }
-  });
+  }, [contacts, uniqueConversations.length]);
 
   useEffect(() => {
     const unique = conversationHistory
@@ -295,7 +304,7 @@ export default function ConversationsPage() {
     isError,
     isPending,
     data,
-  } = usePostData(`https://api.bizwapp.com/api/auth/send-template`);
+  } = usePostData(`/api/auth/send-template`);
 
   const handleSendBulkMessage = async () => {
     console.log("selectedBulkTemplate", selectedBulkTemplate);
@@ -461,30 +470,30 @@ export default function ConversationsPage() {
     }
 
     try {
-      const existingContact = conversations.find(
-        (c) => c.phone === newChatPhone
+      const existingContact = (uniqueConversations || []).find(
+        (c: any) => (c.phoneNumber || c.phone) === newChatPhone
       );
 
       if (existingContact) {
         handleContactSelect(existingContact);
       } else {
-        const newContact = {
+        const newContact: any = {
           id: Date.now(),
           name: `New Contact (${newChatPhone})`,
           initials: "NC",
           avatar: "/placeholder.svg?height=40&width=40",
-          lastMessage: "",
+          lastMessage: newChatMessage || "",
           time: "Just now",
           unread: 0,
           phone: newChatPhone,
+          phoneNumber: newChatPhone,
           email: "",
           tags: ["New"],
           status: "Active",
           archived: false,
         };
 
-        conversations.push(newContact);
-
+        setConversationHistory((prev) => [newContact, ...(prev || [])]);
         handleContactSelect(newContact);
 
         if (newChatMessage) {
@@ -534,50 +543,45 @@ export default function ConversationsPage() {
     }
   };
 
-  const handleDeleteConversation = (contact) => {
-    const index = conversations.findIndex((c) => c.id === contact.id);
-    if (index !== -1) {
-      conversations.splice(index, 1);
+  const handleDeleteConversation = (contact: any) => {
+    const phone = contact.phoneNumber || contact.phone;
+    setConversationHistory((prev) =>
+      (prev || []).filter((c) => (c.phoneNumber || c.phone) !== phone)
+    );
 
-      toast({
-        title: "Conversation Deleted",
-        description: `Conversation with ${contact.name} has been deleted`,
-      });
+    toast({
+      title: "Conversation Deleted",
+      description: `Conversation with ${contact.name} has been deleted`,
+    });
 
-      if (selectedContact && selectedContact.id === contact.id) {
-        setSelectedContact(null);
-      }
+    if (
+      selectedContact &&
+      ((selectedContact as any).phoneNumber || selectedContact.phone) === phone
+    ) {
+      setSelectedContact(null);
     }
   };
 
-  const handleMuteConversation = (contact) => {
-    // In a real app, this would be an API call
-    const index = conversations.findIndex((c) => c.id === contact.id);
-    if (index !== -1) {
-      conversations[index].muted = !conversations[index].muted;
+  const handleMuteConversation = (contact: any) => {
+    const phone = contact.phoneNumber || contact.phone;
+    let nextMuted = false;
+    setConversationHistory((prev) =>
+      (prev || []).map((c) => {
+        if ((c.phoneNumber || c.phone) === phone) {
+          nextMuted = !c.muted;
+          return { ...c, muted: nextMuted };
+        }
+        return c;
+      })
+    );
 
-      toast({
-        title: conversations[index].muted
-          ? "Conversation Muted"
-          : "Conversation Unmuted",
-        description: `Notifications for ${contact.name} have been ${
-          conversations[index].muted ? "muted" : "unmuted"
-        }`,
-      });
-    }
+    toast({
+      title: nextMuted ? "Conversation Muted" : "Conversation Unmuted",
+      description: `Notifications for ${contact.name} have been ${
+        nextMuted ? "muted" : "unmuted"
+      }`,
+    });
   };
-
-  // if (authLoading) {
-  //   return (
-  //     <div className="flex h-screen items-center justify-center">
-  //       Loading...
-  //     </div>
-  //   );
-  // }
-
-  console.log("separatedTexts", separatedTexts);
-
-  console.log("selectedBulkTemplate", selectedBulkTemplate);
 
   return (
     <div className="flex h-[calc(100vh-3.5rem)] flex-col md:flex-row">

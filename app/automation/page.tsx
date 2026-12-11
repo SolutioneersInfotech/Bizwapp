@@ -123,22 +123,25 @@ export default function AutomationPage() {
   }, [whatsappTemplates]);
 
   const { mutate } = usePostData(
-    "https://api.bizwapp.com/api/auth/add-google-sheet-contacts-send-temp"
+    "/api/auth/add-google-sheet-contacts-send-temp"
   );
 
   useEffect(() => {
-    const userData = JSON.parse(localStorage.getItem("user"));
-    if (userData) {
-      const id = userData.id || userData.user?._id || null;
-      setUserId(id);
+    try {
+      const raw = localStorage.getItem("user");
+      if (raw) {
+        const userData = JSON.parse(raw);
+        const id = userData?.id || userData?.user?._id || null;
+        setUserId(id);
+      }
+    } catch {
+      // ignore invalid JSON
     }
   }, []);
 
-  console.log("userId", userId);
-
-  const { data: googleSheetsData , refetch} = usePrefetchQuery(
+  const { data: googleSheetsData, refetch } = usePrefetchQuery(
     "googleSheets",
-    `https://api.bizwapp.com/api/auth/get-google-sheet-info/${userId}`
+    userId ? `/api/auth/get-google-sheet-info/${userId}` : null
   );
 
   useEffect(() => {
@@ -352,21 +355,14 @@ export default function AutomationPage() {
       );
       setDeleteDialogOpen(false);
       setDeletingId(null);
-      queryClient.invalidateQueries(["googleSheets"]);
+      queryClient.invalidateQueries({ queryKey: ["googleSheets"] });
     } catch (error) {
       console.error("Error deleting automation:", error);
     }
   };
 
-    // const { mutate: updateUser, isLoading } = usePutData(`http://localhost:5001/change-google-config-status/${}`)
-
-
   const toggleStatus = async (id: string, newStatus: "active" | "paused") => {
     try {
-      // Simulate API call
-      updateUser({ name: "Aryan", email: "aryan@example.com" })
-      await new Promise((resolve) => setTimeout(resolve, 500));
-
       setAutomationConfigs((prev) =>
         prev.map((config) =>
           config.id === id ? { ...config, status: newStatus } : config
