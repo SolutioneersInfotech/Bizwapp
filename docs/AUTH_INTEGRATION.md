@@ -1,30 +1,53 @@
 # BizWapp Authentication & Social Provider Integration Guide
 
-## 1. Current Architecture
-BizWapp supports two configuration-driven authentication modes:
-1. **Centralized Solutioneers Identity Service (`https://auth.solutioneers.in`)** via OIDC Authorization Code + PKCE (`S256`) when `NEXT_PUBLIC_AUTH_ISSUER` and `NEXT_PUBLIC_AUTH_CLIENT_ID` are set.
-2. **BizWapp Backend (`bizwapp-BackEnd`)** email/password (`/api/auth/logIn`, `/api/auth/signup`) and `/api/auth/auth/google` (plus `/api/auth/auth/facebook` if enabled).
+## 1. Centralized BFF Architecture (`auth-service` commit `5a0ccf0`)
+BizWapp integrates with Solutioneers Centralized Identity Service (`https://auth.solutioneers.in`) using a **server-side Backend-for-Frontend (BFF)** OIDC Authorization Code + PKCE (`S256`) flow:
 
-Provider buttons are strictly configuration-driven via:
-- `NEXT_PUBLIC_GOOGLE_AUTH_ENABLED` (default `true`)
-- `NEXT_PUBLIC_APPLE_AUTH_ENABLED` (default `false`)
-- `NEXT_PUBLIC_FACEBOOK_AUTH_ENABLED` (default `false`)
+- **Provider Discovery (`GET /api/oidc/providers`)**: Queries `GET ${AUTH_ISSUER}/v1/auth/social/providers` and gates providers with server env flags (`AUTH_FACEBOOK_ENABLED`, `AUTH_GOOGLE_ENABLED`, `AUTH_APPLE_ENABLED`).
+  - As of `auth-service` commit `5a0ccf0`, `https://auth.solutioneers.in/v1/auth/social/providers` returns `{"providers":["facebook"]}`.
+  - **Facebook** uses centralized OIDC (`/api/oidc/login?idp=facebook` -> `idp_hint=facebook`).
+  - **Google** preserves the existing `bizwapp-BackEnd` `/api/auth/auth/google` route when `auth-service` does not advertise `google`.
+  - **Apple** remains disabled (`AUTH_APPLE_ENABLED=false`) until Apple credentials (`APPLE_CLIENT_ID`, `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY`) are configured in `auth-service`.
+- **Login Initiation (`GET /api/oidc/login?idp=...&returnTo=...`)**: Generates PKCE `code_verifier`/`code_challenge` (`S256`), `state`, and `nonce`, stores them in an HMAC-signed `HttpOnly` cookie (`bw_oidc_tx`), and redirects to `${AUTH_ISSUER}/oauth/auth` with `idp_hint`.
+- **Callback (`GET /api/oidc/callback`)**: Validates `state`, `nonce`, and PKCE, exchanges the authorization code at `${AUTH_ISSUER}/oauth/token`, verifies both `access_token` (`at+jwt`) and `id_token` via JWKS (`${AUTH_ISSUER}/.well-known/jwks.json`), and sets `HttpOnly`, `Secure`, `SameSite=Lax` cookies (`sol_access_token`, `sol_id_token`, `sol_refresh_token`).
+- **Session & Refresh (`GET /api/oidc/session`)**: Verifies `sol_access_token` via JWKS or transparently refreshes using `sol_refresh_token` (`grant_type=refresh_token`).
+- **Logout (`POST /api/oidc/logout`)**: Revokes `sol_refresh_token` at `${AUTH_ISSUER}/oauth/token/revocation`, clears all `sol_*` HttpOnly cookies, and returns the OIDC `end_session` URL.
 
-## 2. Missing Apple & Facebook Configuration in `auth-service`
-Inspection of `auth-service/src/modules/social/social.routes.ts` shows `type SocialProvider = 'google' | 'github'` only. Before enabling `NEXT_PUBLIC_APPLE_AUTH_ENABLED=true` or `NEXT_PUBLIC_FACEBOOK_AUTH_ENABLED=true` against `https://auth.solutioneers.in`, the following changes are required in `auth-service`:
+## 2. Backend JWT Validation & User Mapping (`bizwapp-BackEnd`)
+- `middleware/authMiddleware.js` accepts either `sol_access_token` (HttpOnly cookie) or `Authorization: Bearer <token>` (RS256 JWT verified via `jose` against `${AUTH_ISSUER}/.well-known/jwks.json`, `issuer`, and `audience`), while preserving legacy `JWT_SECRET` HS256 tokens for email/password and legacy Google sessions.
+- `models/User.js` stores `authServiceSub` (unique, sparse) and `authProvider: "oidc"`.
+- **Account Linking & Duplicate Prevention**: Users are matched strictly by `authServiceSub`. If an incoming OIDC identity's email matches an existing local/Google/Facebook account that has no `authServiceSub`, `authMiddleware` rejects automatic linking with `403 social_link_required`.
 
-### Apple Sign In (`apple`)
-- **Env Vars in `auth-service`:** `APPLE_CLIENT_ID` (Services ID), `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY` (ES256 `.p8` key).
-- **Callback URI:** `https://auth.solutioneers.in/v1/auth/social/apple/callback` (Apple requires `response_mode=form_post` and `POST` callback handling, plus `id_token` verification against `https://appleid.apple.com/auth/keys`).
-- **Private-Relay & Missing Profile:** Handle `@privaterelay.appleid.com` emails and optional `user` JSON (only sent on first authorization). Match strictly by `(provider: 'apple', providerUserId: sub)` and never auto-link by email alone.
+## 3. Required `auth-service` Registration Note
+Before testing production OIDC login on `https://www.bizwapp.com`, ensure the `bizwapp-web` OAuthClient in `auth-service` includes the BFF callback URI in `redirectUris` (and post-logout URI in `postLogoutRedirectUris`):
+- `https://www.bizwapp.com/api/oidc/callback`
+- `http://localhost:3000/api/oidc/callback` (local dev)
+- Post-logout redirect URI: `https://www.bizwapp.com/login`
 
-### Facebook Login (`facebook`)
-- **Env Vars in `auth-service`:** `FACEBOOK_APP_ID`, `FACEBOOK_APP_SECRET`.
-- **Callback URI:** `https://auth.solutioneers.in/v1/auth/social/facebook/callback`.
-- **Profile Endpoint:** Exchange `code` at `https://graph.facebook.com/v19.0/oauth/access_token` and fetch `id,name,email` from `https://graph.facebook.com/me`. Require verified email or fallback safely; match strictly by `(provider: 'facebook', providerUserId: id)`.
+Currently observed on `https://auth.solutioneers.in`: `http://localhost:3005/api/auth/callback` is registered on `bizwapp-web`, whereas `https://www.bizwapp.com/api/oidc/callback` returned `400` and must be added via `PATCH /v1/admin/oauth-clients/:id`.
 
-### BizWapp OAuth Client Registration in `auth-service`
-- Register `https://www.bizwapp.com/auth/callback` (and `http://localhost:3000/auth/callback` for dev) in `redirectUris` on the `bizwapp-web` OAuthClient via `PATCH /v1/admin/oauth-clients/:id`.
+## 4. Vercel Environment Variables (BizWapp Frontend)
+Set the following environment variables in Vercel (Production & Preview as appropriate):
 
-## 3. Backend Demo Inquiry Endpoint (`bizwapp-BackEnd`)
+| Variable | Value / Description |
+| --- | --- |
+| `NEXT_PUBLIC_SITE_URL` | `https://www.bizwapp.com` |
+| `NEXT_PUBLIC_API_URL` | `https://api.bizwapp.com` |
+| `NEXT_PUBLIC_SOCKET_URL` | `https://api.bizwapp.com` |
+| `AUTH_ISSUER` | `https://auth.solutioneers.in` |
+| `AUTH_CLIENT_ID` | `bizwapp-web` |
+| `AUTH_AUDIENCE` | `https://api.bizwapp.com` |
+| `AUTH_REDIRECT_URI` | `https://www.bizwapp.com/api/oidc/callback` |
+| `AUTH_POST_LOGOUT_REDIRECT_URI` | `https://www.bizwapp.com/login` |
+| `AUTH_SESSION_SECRET` | Random 32+ byte secret (used to sign `bw_oidc_tx`) |
+| `AUTH_COOKIE_DOMAIN` | `.bizwapp.com` (if API & web share `.bizwapp.com`; omit for host-only) |
+| `AUTH_FACEBOOK_ENABLED` | `true` |
+| `AUTH_GOOGLE_ENABLED` | `true` |
+| `AUTH_APPLE_ENABLED` | `false` |
+
+## 5. Backend Environment Variables (`bizwapp-BackEnd` on Render)
+- `AUTH_ISSUER=https://auth.solutioneers.in`
+- `AUTH_AUDIENCE=https://api.bizwapp.com`
+
+## 6. Demo Inquiry Endpoint (`bizwapp-BackEnd`)
 - `POST /api/auth/demo-request` persists inquiries in MongoDB (`DemoInquiry`), rate-limits per IP, blocks duplicate emails for 15 minutes, and optionally notifies `SALES_WEBHOOK_URL`.

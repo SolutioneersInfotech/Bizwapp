@@ -7,7 +7,7 @@ import Image from "next/image";
 import { AlertCircle } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/contexts/AuthContext";
-import { AUTH_CONFIG, mapAuthErrorParam } from "@/lib/auth-providers";
+import { mapAuthErrorParam } from "@/lib/auth-providers";
 
 function AuthCallbackInner() {
   const searchParams = useSearchParams();
@@ -22,83 +22,7 @@ function AuthCallbackInner() {
       return;
     }
 
-    const code = searchParams?.get("code");
-    const state = searchParams?.get("state");
-
-    // 1. Centralized OIDC Authorization Code + PKCE callback
-    if (code && state && AUTH_CONFIG.issuer && AUTH_CONFIG.clientId) {
-      const rawPkce = sessionStorage.getItem("bizwapp_oidc_pkce");
-      sessionStorage.removeItem("bizwapp_oidc_pkce");
-      if (!rawPkce) {
-        setError("Authentication state expired. Please sign in again.");
-        return;
-      }
-
-      let pkce: { state: string; codeVerifier: string; redirectUri: string };
-      try {
-        pkce = JSON.parse(rawPkce);
-      } catch {
-        setError("Invalid authentication state. Please sign in again.");
-        return;
-      }
-
-      if (pkce.state !== state) {
-        setError("Authentication state mismatch. Please sign in again.");
-        return;
-      }
-
-      const body = new URLSearchParams({
-        grant_type: "authorization_code",
-        client_id: AUTH_CONFIG.clientId,
-        redirect_uri: pkce.redirectUri,
-        code,
-        code_verifier: pkce.codeVerifier,
-        resource: AUTH_CONFIG.audience,
-      });
-
-      fetch(`${AUTH_CONFIG.issuer}/oauth/token`, {
-        method: "POST",
-        headers: { "Content-Type": "application/x-www-form-urlencoded" },
-        body,
-      })
-        .then(async (res) => {
-          if (!res.ok) throw new Error("Token exchange failed");
-          return res.json() as Promise<{ access_token: string }>;
-        })
-        .then(async (tokens) => {
-          const userInfoRes = await fetch(`${AUTH_CONFIG.issuer}/oauth/me`, {
-            headers: { Authorization: `Bearer ${tokens.access_token}` },
-          });
-          if (!userInfoRes.ok) throw new Error("Failed to load user profile");
-          const profile = (await userInfoRes.json()) as {
-            sub: string;
-            email?: string;
-            given_name?: string;
-            family_name?: string;
-            name?: string;
-          };
-
-          // Handle Apple private-relay or missing profile fields safely
-          const email = profile.email || `${profile.sub}@privaterelay.bizwapp.local`;
-          const nameParts = (profile.name || "").trim().split(/\s+/);
-          setSession(
-            {
-              id: profile.sub,
-              email,
-              firstName: profile.given_name || nameParts[0] || "User",
-              lastName: profile.family_name || nameParts.slice(1).join(" ") || "",
-            },
-            tokens.access_token,
-          );
-          router.push("/dashboard");
-        })
-        .catch(() => {
-          setError("Authentication failed during token exchange. Please try again.");
-        });
-      return;
-    }
-
-    // 2. Legacy backend token callback
+    // Legacy backend token callback (centralized OIDC uses /api/oidc/callback)
     const token = searchParams?.get("token");
     if (!token) {
       setError("Authentication failed. No authorization code or token received.");

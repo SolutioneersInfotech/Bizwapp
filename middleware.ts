@@ -44,7 +44,8 @@ export function middleware(request: NextRequest) {
   // Only trust server-issued HTTP-only session cookies, never client-created markers
   const hasServerSession = Boolean(
     request.cookies.get("token")?.value ||
-      request.cookies.get("sol_access_token")?.value,
+      request.cookies.get("sol_access_token")?.value ||
+      request.cookies.get("sol_refresh_token")?.value,
   );
 
   if (!hasServerSession) {

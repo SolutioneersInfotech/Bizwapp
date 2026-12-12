@@ -1,11 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Loader2 } from "lucide-react";
 import {
-  getEnabledSocialProviders,
+  fetchProviderDiscovery,
+  PROVIDER_LABELS,
   startSocialAuth,
   type AuthProviderId,
+  type ProviderDiscovery,
 } from "@/lib/auth-providers";
 
 function GoogleIcon() {
@@ -57,36 +59,49 @@ const ICONS: Record<AuthProviderId, () => React.ReactElement> = {
 };
 
 export function SocialAuthButtons({ disabled = false }: { disabled?: boolean }) {
-  const providers = getEnabledSocialProviders();
+  const [discovery, setDiscovery] = useState<ProviderDiscovery | null>(null);
   const [loadingProvider, setLoadingProvider] = useState<AuthProviderId | null>(null);
 
-  if (providers.length === 0) return null;
+  useEffect(() => {
+    let active = true;
+    void fetchProviderDiscovery().then((d) => {
+      if (active) setDiscovery(d);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
-  const handleClick = async (id: AuthProviderId) => {
+  // Only show providers that are actually configured and reachable; never dead buttons.
+  const providers: AuthProviderId[] = [];
+  if (discovery) {
+    for (const id of discovery.providers) providers.push(id);
+    if (discovery.legacyGoogle && !providers.includes("google")) providers.unshift("google");
+  }
+
+  if (!discovery || providers.length === 0) return null;
+
+  const handleClick = (id: AuthProviderId) => {
     setLoadingProvider(id);
-    try {
-      await startSocialAuth(id);
-    } catch {
-      setLoadingProvider(null);
-    }
+    startSocialAuth(id, discovery, new URLSearchParams(window.location.search).get("returnTo"));
   };
 
   return (
     <div className="space-y-3">
       <div className="grid gap-2.5">
-        {providers.map((p) => {
-          const Icon = ICONS[p.id];
-          const isBusy = loadingProvider === p.id;
+        {providers.map((id) => {
+          const Icon = ICONS[id];
+          const isBusy = loadingProvider === id;
           return (
             <button
-              key={p.id}
+              key={id}
               type="button"
               disabled={disabled || loadingProvider !== null}
-              onClick={() => void handleClick(p.id)}
+              onClick={() => handleClick(id)}
               className="flex w-full items-center justify-center gap-2.5 rounded-xl border border-[#E2E8F0] bg-white px-4 py-2.5 text-sm font-semibold text-[#0F172A] shadow-xs hover:bg-slate-50 disabled:opacity-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00875A]"
             >
               {isBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Icon />}
-              <span>{p.label}</span>
+              <span>{PROVIDER_LABELS[id]}</span>
             </button>
           );
         })}

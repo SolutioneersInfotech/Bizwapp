@@ -56,11 +56,37 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
 
     const verifySession = async () => {
       try {
-        const res = await apiFetch<{ user: AppUser }>("/api/auth/me");
-        if (active && res?.user) {
-          setUser(res.user);
-          setIsAuthenticated(true);
-          localStorage.setItem("user", JSON.stringify(res.user));
+        const oidcRes = await fetch("/api/oidc/session", {
+          credentials: "include",
+          cache: "no-store",
+        });
+        if (oidcRes.ok) {
+          const oidcData = (await oidcRes.json()) as {
+            authenticated?: boolean;
+            user?: AppUser;
+          };
+          if (active && oidcData?.authenticated && oidcData.user) {
+            setUser(oidcData.user);
+            setIsAuthenticated(true);
+            localStorage.setItem("user", JSON.stringify(oidcData.user));
+            return;
+          }
+        }
+
+        // Fall back to legacy email/password/Google session when a token or user hint exists
+        if (savedToken || localStorage.getItem("user")) {
+          const res = await apiFetch<{ user: AppUser }>("/api/auth/me");
+          if (active && res?.user) {
+            setUser(res.user);
+            setIsAuthenticated(true);
+            localStorage.setItem("user", JSON.stringify(res.user));
+            return;
+          }
+        }
+
+        if (active) {
+          setUser(null);
+          setIsAuthenticated(false);
         }
       } catch {
         if (active) {
@@ -75,12 +101,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       }
     };
 
-    // Only call /api/auth/me when a token or user profile hint exists
-    if (savedToken || localStorage.getItem("user")) {
-      void verifySession();
-    } else {
-      setIsLoading(false);
-    }
+    void verifySession();
 
     return () => {
       active = false;
@@ -122,8 +143,16 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   };
 
   const logout = useCallback(async () => {
+    let oidcLogoutUrl: string | null = null;
     try {
-      await apiFetch("/api/auth/logout", { method: "POST" });
+      const [oidcRes] = await Promise.allSettled([
+        fetch("/api/oidc/logout", { method: "POST", credentials: "include" }),
+        apiFetch("/api/auth/logout", { method: "POST" }),
+      ]);
+      if (oidcRes.status === "fulfilled" && oidcRes.value.ok) {
+        const data = (await oidcRes.value.json()) as { logoutUrl?: string | null };
+        if (data?.logoutUrl) oidcLogoutUrl = data.logoutUrl;
+      }
     } catch {
       // Proceed with local cleanup even if network call fails
     } finally {
@@ -139,6 +168,10 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         title: "Logged out",
         description: "You have been signed out safely.",
       });
+
+      if (oidcLogoutUrl && typeof window !== "undefined") {
+        window.location.assign(oidcLogoutUrl);
+      }
     }
   }, [toast]);
 
