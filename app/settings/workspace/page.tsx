@@ -32,9 +32,20 @@ export default function WorkspaceSettingsPage() {
     activeRole,
     canAdmin,
     canOwner,
+    refreshWorkspaces,
     isLoading: wsLoading,
   } = useWorkspace();
   const { toast } = useToast();
+
+  const [wsName, setWsName] = useState("");
+  const [businessName, setBusinessName] = useState("");
+  const [businessCategory, setBusinessCategory] = useState("");
+  const [website, setWebsite] = useState("");
+  const [timezone, setTimezone] = useState("UTC");
+  const [savingWs, setSavingWs] = useState(false);
+
+  const [transferTargetId, setTransferTargetId] = useState("");
+  const [transferring, setTransferring] = useState(false);
 
   const [members, setMembers] = useState<WorkspaceMember[]>([]);
   const [auditEvents, setAuditEvents] = useState<AuditItem[]>([]);
@@ -139,6 +150,70 @@ export default function WorkspaceSettingsPage() {
         description: err?.message || "Could not remove member.",
         variant: "destructive",
       });
+    }
+  };
+
+  useEffect(() => {
+    if (activeWorkspace) {
+      setWsName(activeWorkspace.name || "");
+      setBusinessName(activeWorkspace.businessName || "");
+      setBusinessCategory(activeWorkspace.businessCategory || "");
+      setWebsite(activeWorkspace.website || "");
+      setTimezone(activeWorkspace.timezone || "UTC");
+    }
+  }, [activeWorkspace]);
+
+  const handleSaveWorkspaceSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeWorkspaceId || !wsName.trim()) return;
+    setSavingWs(true);
+    try {
+      await apiFetch(`/api/auth/workspaces/${activeWorkspaceId}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          name: wsName.trim(),
+          businessName: businessName.trim(),
+          businessCategory: businessCategory.trim(),
+          website: website.trim(),
+          timezone: timezone.trim() || "UTC",
+        }),
+      });
+      await refreshWorkspaces();
+      toast({ title: "Workspace settings updated" });
+    } catch (err: any) {
+      toast({
+        title: "Update failed",
+        description: err?.message || "Could not update workspace details.",
+        variant: "destructive",
+      });
+    } finally {
+      setSavingWs(false);
+    }
+  };
+
+  const handleTransferOwnership = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeWorkspaceId || !transferTargetId) return;
+    setTransferring(true);
+    try {
+      await apiFetch(`/api/auth/workspaces/${activeWorkspaceId}/transfer-ownership`, {
+        method: "POST",
+        body: JSON.stringify({ targetUserId: transferTargetId }),
+      });
+      setTransferTargetId("");
+      await Promise.all([refreshWorkspaces(), loadWorkspaceData()]);
+      toast({
+        title: "Ownership transferred",
+        description: "Workspace ownership has been transferred and your role is now Admin.",
+      });
+    } catch (err: any) {
+      toast({
+        title: "Transfer failed",
+        description: err?.message || "Could not transfer workspace ownership.",
+        variant: "destructive",
+      });
+    } finally {
+      setTransferring(false);
     }
   };
 
@@ -308,6 +383,122 @@ export default function WorkspaceSettingsPage() {
           </div>
         )}
       </div>
+
+      {canAdmin && (
+        <form
+          onSubmit={(e) => void handleSaveWorkspaceSettings(e)}
+          className="rounded-2xl border border-[#E2E8F0] bg-white p-6 space-y-4"
+        >
+          <h2 className="font-heading text-lg font-bold text-[#0F172A]">
+            Business Details &amp; Timezone
+          </h2>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-1">
+              <label className="text-xs font-medium text-[#475569]">Workspace Name</label>
+              <input
+                type="text"
+                required
+                value={wsName}
+                onChange={(e) => setWsName(e.target.value)}
+                className="w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2 text-sm text-[#0F172A] outline-none focus:border-[#00875A]"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="text-xs font-medium text-[#475569]">Legal / Business Name</label>
+              <input
+                type="text"
+                value={businessName}
+                onChange={(e) => setBusinessName(e.target.value)}
+                placeholder="Acme Retail Pvt. Ltd."
+                className="w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2 text-sm text-[#0F172A] outline-none focus:border-[#00875A]"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="text-xs font-medium text-[#475569]">Industry / Category</label>
+              <input
+                type="text"
+                value={businessCategory}
+                onChange={(e) => setBusinessCategory(e.target.value)}
+                placeholder="E-commerce, SaaS, Healthcare..."
+                className="w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2 text-sm text-[#0F172A] outline-none focus:border-[#00875A]"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="text-xs font-medium text-[#475569]">Website</label>
+              <input
+                type="url"
+                value={website}
+                onChange={(e) => setWebsite(e.target.value)}
+                placeholder="https://example.com"
+                className="w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2 text-sm text-[#0F172A] outline-none focus:border-[#00875A]"
+              />
+            </div>
+            <div className="space-y-1 sm:col-span-2">
+              <label className="text-xs font-medium text-[#475569]">Workspace Timezone</label>
+              <select
+                value={timezone}
+                onChange={(e) => setTimezone(e.target.value)}
+                className="w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2 text-sm text-[#0F172A] outline-none focus:border-[#00875A]"
+              >
+                <option value="UTC">UTC</option>
+                <option value="Asia/Kolkata">Asia/Kolkata (IST)</option>
+                <option value="America/New_York">America/New_York (ET)</option>
+                <option value="America/Los_Angeles">America/Los_Angeles (PT)</option>
+                <option value="Europe/London">Europe/London (GMT/BST)</option>
+                <option value="Asia/Dubai">Asia/Dubai (GST)</option>
+                <option value="Asia/Singapore">Asia/Singapore (SGT)</option>
+              </select>
+            </div>
+          </div>
+          <div className="flex justify-end">
+            <button
+              type="submit"
+              disabled={savingWs}
+              className="inline-flex items-center gap-2 rounded-xl bg-[#00875A] px-4 py-2 text-sm font-semibold text-white hover:bg-[#064E3B] disabled:opacity-60"
+            >
+              {savingWs ? "Saving..." : "Save Business Details"}
+            </button>
+          </div>
+        </form>
+      )}
+
+      {canOwner && members.some((m) => m.role !== "owner") && (
+        <form
+          onSubmit={(e) => void handleTransferOwnership(e)}
+          className="rounded-2xl border border-amber-200 bg-amber-50/40 p-6 space-y-3"
+        >
+          <h2 className="font-heading text-base font-bold text-[#0F172A]">
+            Transfer Workspace Ownership
+          </h2>
+          <p className="text-xs text-[#475569]">
+            Transfer ownership to another active workspace member. Your role will be changed to Admin.
+          </p>
+          <div className="flex flex-wrap items-center gap-3">
+            <select
+              value={transferTargetId}
+              onChange={(e) => setTransferTargetId(e.target.value)}
+              required
+              className="flex-1 min-w-[220px] rounded-xl border border-[#E2E8F0] bg-white px-3 py-2 text-sm text-[#0F172A]"
+            >
+              <option value="">Select new owner...</option>
+              {members
+                .filter((m) => m.role !== "owner")
+                .map((m) => (
+                  <option key={m.userId} value={m.userId}>
+                    {[m.firstName, m.lastName].filter(Boolean).join(" ") || m.email} ({m.role})
+                  </option>
+                ))}
+            </select>
+            <button
+              type="submit"
+              disabled={transferring || !transferTargetId}
+              className="rounded-xl bg-amber-600 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-700 disabled:opacity-50"
+            >
+              {transferring ? "Transferring..." : "Transfer Ownership"}
+            </button>
+          </div>
+        </form>
+      )}
 
       {canAdmin && (
         <div className="rounded-2xl border border-[#E2E8F0] bg-white p-6 space-y-3">

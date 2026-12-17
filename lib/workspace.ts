@@ -4,6 +4,11 @@ export interface WorkspaceSummary {
   id: string;
   name: string;
   slug: string;
+  businessName?: string;
+  businessCategory?: string;
+  website?: string;
+  timezone?: string;
+  onboardingDismissed?: boolean;
   role: WorkspaceRole;
   isDefault?: boolean;
 }
