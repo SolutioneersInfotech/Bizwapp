@@ -1,8 +1,7 @@
 "use client"
 
 import { useState, useEffect, useRef } from "react"
-import data from "@emoji-mart/data"
-import Picker from "@emoji-mart/react"
+import Picker, { Theme, type EmojiClickData } from "emoji-picker-react"
 import { Smile } from "lucide-react"
 
 interface EmojiPickerProps {
@@ -13,8 +12,8 @@ export default function EmojiPicker({ onEmojiSelect }: EmojiPickerProps) {
   const [showPicker, setShowPicker] = useState(false)
   const pickerRef = useRef<HTMLDivElement>(null)
 
-  const handleEmojiSelect = (emoji: any) => {
-    onEmojiSelect(emoji.native)
+  const handleEmojiClick = (emojiData: EmojiClickData) => {
+    onEmojiSelect(emojiData.emoji)
     setShowPicker(false)
   }
 
@@ -42,10 +41,13 @@ export default function EmojiPicker({ onEmojiSelect }: EmojiPickerProps) {
 
       {showPicker && (
         <div className="absolute bottom-10 left-1/2 -translate-x-1/2 z-10">
-          <Picker data={data} onEmojiSelect={handleEmojiSelect} theme="light" previewPosition="none" />
+          <Picker
+            onEmojiClick={handleEmojiClick}
+            theme={Theme.LIGHT}
+            previewConfig={{ showPreview: false }}
+          />
         </div>
       )}
     </div>
   )
 }
-
