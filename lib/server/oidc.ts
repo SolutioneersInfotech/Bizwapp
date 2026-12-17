@@ -117,6 +117,14 @@ export async function verifyAccessToken(token: string): Promise<JWTPayload> {
 }
 
 export async function verifyIdToken(token: string, nonce: string): Promise<JWTPayload> {
+  const payload = await verifyIdTokenSignature(token);
+  if (typeof payload.nonce !== "string" || payload.nonce !== nonce) {
+    throw new Error("nonce mismatch");
+  }
+  return payload;
+}
+
+export async function verifyIdTokenSignature(token: string): Promise<JWTPayload> {
   const c = oidcConfig();
   const { payload } = await jwtVerify(token, getJwks(), {
     issuer: c.issuer,
@@ -124,9 +132,6 @@ export async function verifyIdToken(token: string, nonce: string): Promise<JWTPa
     algorithms: ["RS256"],
     clockTolerance: 5,
   });
-  if (typeof payload.nonce !== "string" || payload.nonce !== nonce) {
-    throw new Error("nonce mismatch");
-  }
   return payload;
 }
 

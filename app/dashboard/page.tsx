@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   Card,
@@ -15,10 +15,12 @@ import {
   MessageSquare,
   Users,
   CheckCircle,
+  CheckCircle2,
   Clock,
   ArrowUpRight,
   ArrowDownRight,
   ChevronRight,
+  RefreshCw,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -66,15 +68,18 @@ interface RecentConversationItem {
 
 export default function DashboardPage() {
   const router = useRouter();
-  const { isAuthenticated, isLoading } = useAuth();
+  const { user: authUser, isAuthenticated, isLoading } = useAuth();
   const { analytics, refreshAnalytics } = useAnalytics();
-  const { activeWorkspace, whatsappAccounts } = useWorkspace();
+  const { activeWorkspace, activeWorkspaceId, whatsappAccounts, workspaceEpoch } = useWorkspace();
   const [stats, setStats] = useState<DashboardStats | null>(null);
-  const [userId, setUserId] = useState<string | null>(null);
+  const [statsLoading, setStatsLoading] = useState(true);
+  const [statsError, setStatsError] = useState<string | null>(null);
   const [messages, setMessages] = useState<RecentConversationItem[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [messagesLoading, setMessagesLoading] = useState(true);
+  const [messagesError, setMessagesError] = useState<string | null>(null);
 
-  const { data, isError } = useUser();
+  const userId = authUser?.id || null;
+  const { data } = useUser();
 
   useEffect(() => {
     if (data?.user) {
@@ -82,67 +87,56 @@ export default function DashboardPage() {
     }
   }, [data]);
 
-  useEffect(() => {
-    const fetchLatestMessages = async () => {
-      try {
-        const response = await getLatestMessages(userId);
-        setMessages(response.data);
-      } catch (error) {
-        console.error("Error:", error);
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    if (userId) {
-      fetchLatestMessages();
+  const loadLatestMessages = useCallback(async () => {
+    if (!userId) {
+      setMessagesLoading(false);
+      return;
     }
-  }, [userId]);
-
-  // useEffect(() => {
-  //   if (!isLoading && !isAuthenticated) {
-  //     router.push("/login")
-  //   }
-
-  // Only refresh analytics on initial mount
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  // }, [isLoading, isAuthenticated, router])
-
-  //Add a separate effect for refreshing analytics only once
-
-  useEffect(() => {
+    setMessagesLoading(true);
+    setMessagesError(null);
     try {
-      const userData = localStorage.getItem("user");
-      if (!userData) return;
-      const parsedUser = JSON.parse(userData);
-      const id = parsedUser?.id || parsedUser?.user?._id || null;
-      setUserId(id);
-    } catch {
-      // ignore invalid JSON
-    }
-  }, []);
-
-  useEffect(() => {
-    const fetchStats = async () => {
-      try {
-        const response = await getUserStats(userId);
-        setStats(response.data);
-      } catch (error) {
-        console.error("Error:", error);
-      }
-    };
-
-    if (userId) {
-      fetchStats();
+      const response = await getLatestMessages(userId);
+      setMessages(Array.isArray(response?.data) ? response.data : []);
+    } catch (error: unknown) {
+      setMessagesError(
+        error instanceof Error ? error.message : "Failed to load recent conversations"
+      );
+    } finally {
+      setMessagesLoading(false);
     }
   }, [userId]);
+
+  const loadStats = useCallback(async () => {
+    if (!userId) {
+      setStatsLoading(false);
+      return;
+    }
+    setStatsLoading(true);
+    setStatsError(null);
+    try {
+      const response = await getUserStats(userId);
+      setStats(response?.data || null);
+    } catch (error: unknown) {
+      setStatsError(
+        error instanceof Error ? error.message : "Failed to load workspace analytics"
+      );
+    } finally {
+      setStatsLoading(false);
+    }
+  }, [userId]);
+
+  useEffect(() => {
+    if (isLoading) return;
+    void loadLatestMessages();
+    void loadStats();
+  }, [isLoading, activeWorkspaceId, workspaceEpoch, loadLatestMessages, loadStats]);
 
   useEffect(() => {
     if (isAuthenticated && !isLoading) {
       refreshAnalytics();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isAuthenticated, isLoading]);
+  }, [isAuthenticated, isLoading, activeWorkspaceId]);
 
   if (isLoading) {
     return <DashboardSkeleton />;
@@ -185,21 +179,54 @@ export default function DashboardPage() {
                     Finish setting up {activeWorkspace?.name || "your workspace"}
                   </CardTitle>
                   <CardDescription className="text-[#475569]">
-                    Connect your Meta WhatsApp Business account to start sending templates and receiving customer messages.
+                    Complete these steps to launch WhatsApp messaging for your team.
                   </CardDescription>
                 </CardHeader>
-                <CardContent className="flex flex-wrap gap-3">
-                  <Button asChild size="sm" className="bg-[#00875A] hover:bg-[#064E3B]">
-                    <Link href="/settings/workspace">Connect WhatsApp Account</Link>
-                  </Button>
-                  <Button asChild size="sm" variant="outline">
-                    <Link href="/contacts">Import Contacts</Link>
-                  </Button>
-                  <Button asChild size="sm" variant="outline">
-                    <Link href="/templates">Review Templates</Link>
-                  </Button>
+                <CardContent className="space-y-3">
+                  <div className="grid gap-2 sm:grid-cols-3 text-xs">
+                    <div className="flex items-center gap-2 rounded-lg bg-white/80 px-3 py-2 border border-emerald-100">
+                      <CheckCircle2 className={`h-4 w-4 shrink-0 ${whatsappAccounts.length > 0 ? "text-[#00875A]" : "text-slate-300"}`} />
+                      <span className="font-medium text-[#0F172A]">1. Connect WhatsApp</span>
+                    </div>
+                    <div className="flex items-center gap-2 rounded-lg bg-white/80 px-3 py-2 border border-emerald-100">
+                      <CheckCircle2 className={`h-4 w-4 shrink-0 ${(stats?.overview?.totalContacts ?? 0) > 0 ? "text-[#00875A]" : "text-slate-300"}`} />
+                      <span className="font-medium text-[#0F172A]">2. Add or import contacts</span>
+                    </div>
+                    <div className="flex items-center gap-2 rounded-lg bg-white/80 px-3 py-2 border border-emerald-100">
+                      <CheckCircle2 className={`h-4 w-4 shrink-0 ${(stats?.overview?.totalMessages ?? 0) > 0 ? "text-[#00875A]" : "text-slate-300"}`} />
+                      <span className="font-medium text-[#0F172A]">3. Send first message</span>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-3">
+                    <Button asChild size="sm" className="bg-[#00875A] hover:bg-[#064E3B]">
+                      <Link href="/settings/workspace">Connect WhatsApp Account</Link>
+                    </Button>
+                    <Button asChild size="sm" variant="outline">
+                      <Link href="/contacts">Import Contacts</Link>
+                    </Button>
+                    <Button asChild size="sm" variant="outline">
+                      <Link href="/templates">Review Templates</Link>
+                    </Button>
+                  </div>
                 </CardContent>
               </Card>
+            )}
+            {statsError && (
+              <div
+                role="alert"
+                className="flex items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900"
+              >
+                <span>{statsError}</span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => void loadStats()}
+                >
+                  <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
+                  Retry
+                </Button>
+              </div>
             )}
             <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
               <Card className="w-full overflow-hidden rounded-xl border bg-card text-card-foreground shadow transition-all hover:shadow-md">
@@ -211,10 +238,10 @@ export default function DashboardPage() {
                 </CardHeader>
                 <CardContent>
                   <div className="text-2xl font-bold">
-                    {stats ? (
-                      stats?.overview?.totalMessages
-                    ) : (
+                    {statsLoading ? (
                       <Spinner size={16} className="mr-2" />
+                    ) : (
+                      stats?.overview?.totalMessages ?? 0
                     )}
                   </div>
                   {stats?.overview?.messagesGrowth !== undefined && (
@@ -247,10 +274,10 @@ export default function DashboardPage() {
                 </CardHeader>
                 <CardContent>
                   <div className="text-2xl font-bold">
-                    {stats ? (
-                      stats?.overview?.totalContacts
-                    ) : (
+                    {statsLoading ? (
                       <Spinner size={16} className="mr-2" />
+                    ) : (
+                      stats?.overview?.totalContacts ?? 0
                     )}
                   </div>
                   {stats?.overview?.contactsGrowth !== undefined && (
@@ -283,10 +310,10 @@ export default function DashboardPage() {
                 </CardHeader>
                 <CardContent>
                   <div className="text-2xl font-bold">
-                    {stats ? (
-                      `${stats?.rates?.deliveryRate} %`
-                    ) : (
+                    {statsLoading ? (
                       <Spinner size={16} className="mr-2" />
+                    ) : (
+                      `${stats?.rates?.deliveryRate ?? 0} %`
                     )}
                   </div>
                   {stats?.rates?.deliveryGrowth !== undefined && (
@@ -319,10 +346,10 @@ export default function DashboardPage() {
                 </CardHeader>
                 <CardContent>
                   <div className="text-2xl font-bold">
-                    {stats ? (
-                      `${stats?.rates?.readRate} %`
-                    ) : (
+                    {statsLoading ? (
                       <Spinner size={16} className="mr-2" />
+                    ) : (
+                      `${stats?.rates?.readRate ?? 0} %`
                     )}
                   </div>
                   {stats?.rates?.readGrowth !== undefined && (
@@ -374,10 +401,22 @@ export default function DashboardPage() {
                 {/* Scrollable Messages Area */}
                 <CardContent className="flex-1 overflow-y-auto">
                   <div className="space-y-4">
-                    {loading ? (
-                      // Loader jab API call chal rahi ho
+                    {messagesLoading ? (
                       <div className="flex justify-center items-center py-8">
                         <Spinner size={40} className="text-green-600" />
+                      </div>
+                    ) : messagesError ? (
+                      <div className="flex flex-col items-center justify-center py-8 text-center gap-2">
+                        <p className="text-sm text-destructive">{messagesError}</p>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={() => void loadLatestMessages()}
+                        >
+                          <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
+                          Retry
+                        </Button>
                       </div>
                     ) : messages.length > 0 ? (
                       // Jab data mila ho
@@ -457,59 +496,21 @@ export default function DashboardPage() {
   );
 }
 
-// function EngagementChart({ data = [] }) {
-//   // If no data, show sample data
-//   const chartData =
-//     data && data.length > 0
-//       ? data
-//       : Array.from({ length: 12 }).map((_, i) => ({
-//           date: `2023-${(i + 1).toString().padStart(2, "0")}-01`,
-//           sent: Math.floor(Math.random() * 100) + 50,
-//           delivered: Math.floor(Math.random() * 80) + 40,
-//           read: Math.floor(Math.random() * 60) + 30,
-//         }))
-
-//   return (
-//     <div className="flex h-full w-full items-end gap-2 pl-4 pt-4">
-//       {chartData.map((item, i) => {
-//         const sentHeight = item.sent ? (item.sent / 100) * 70 + 30 : Math.floor(Math.random() * 70) + 30
-//         const deliveredHeight = item.delivered ? (item.delivered / item.sent) * sentHeight : sentHeight - 10
-//         const readHeight = item.read ? (item.read / item.delivered) * deliveredHeight : deliveredHeight - 20
-
-//         return (
-//           <div key={i} className="relative flex h-full flex-1 flex-col">
-
-//             <div className="absolute bottom-0 w-full rounded-md bg-primary/30" style={{ height: `${sentHeight}%` }} />
-//             <div
-//               className="absolute bottom-0 w-full rounded-md bg-primary/50"
-//               style={{ height: `${deliveredHeight}%` }}
-//             />
-//             <div className="absolute bottom-0 w-full rounded-md bg-primary" style={{ height: `${readHeight}%` }} />
-//             <div className="absolute -bottom-6 w-full text-center text-xs text-muted-foreground">
-//               {item.date ? new Date(item.date).toLocaleDateString("en-US", { month: "short" }) : `M${i + 1}`}
-//             </div>
-
-//           </div>
-
-//         )
-//       })}
-//     </div>
-//   )
-// }
-
 function EngagementChart({ data }: { data?: EngagementDataPoint[] }) {
+  if (!data || data.length === 0) {
+    return (
+      <div className="flex h-full w-full flex-col items-center justify-center text-center px-4">
+        <p className="text-sm font-medium text-muted-foreground">
+          No message activity recorded in the last 4 weeks
+        </p>
+        <p className="mt-1 text-xs text-muted-foreground">
+          Outbound and delivered message counts will appear here once you start messaging.
+        </p>
+      </div>
+    );
+  }
 
-  console.log("data", data);
-  
-  // If no data, show sample data
-  const chartData =
-    data && data.length > 0
-      ? data
-      : Array.from({ length: 4 }).map((_, i) => ({
-          date: `2023-${(i + 1).toString().padStart(2, "0")}-01`,
-          sent: Math.floor(Math.random() * 100) + 50,
-          delivered: Math.floor(Math.random() * 80) + 40,
-        }));
+  const chartData = data;
 
   // Max value for scaling
   const maxValue = Math.max(

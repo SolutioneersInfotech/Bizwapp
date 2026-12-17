@@ -36,7 +36,7 @@ interface SidebarUserMenuProps {
 
 export function SidebarUserMenu({ onNavigate }: SidebarUserMenuProps) {
   const router = useRouter();
-  const { user, logout } = useAuth();
+  const { user, isLoading: authLoading, logout } = useAuth();
   const { workspaces, activeWorkspace, activeRole, switchWorkspace } = useWorkspace();
   const { toast } = useToast();
   const [signingOut, setSigningOut] = useState(false);
@@ -44,8 +44,8 @@ export function SidebarUserMenu({ onNavigate }: SidebarUserMenuProps) {
   const fullName =
     [user?.firstName, user?.lastName].filter(Boolean).join(" ").trim() ||
     user?.email?.split("@")[0] ||
-    "Account";
-  const email = user?.email || "Signed in";
+    (authLoading ? "Loading profile..." : "Account");
+  const email = user?.email || (authLoading ? "Verifying session" : "Signed in");
   const initials =
     fullName
       .split(/\s+/)

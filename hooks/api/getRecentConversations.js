@@ -1,20 +1,11 @@
-import { API_BASE_URL } from "@/lib/config";
-import axios from "axios";
+import { backendApi } from "@/lib/api";
 
-
-
-// Get 5 latest messages by userId
+// Get 5 latest workspace-scoped messages for userId
 export const getLatestMessages = async (userId) => {
-  try {    
-    const response = await axios.get(
-      `${API_BASE_URL}/api/auth/recent-conversations/${userId}`,
-      {
-        headers: {
-          "Content-Type": "application/json",
-        }
-      }
+  try {
+    const response = await backendApi.get(
+      `/api/auth/recent-conversations/${userId}`
     );
-
     return response.data;
   } catch (error) {
     console.error("Error fetching latest messages:", error);

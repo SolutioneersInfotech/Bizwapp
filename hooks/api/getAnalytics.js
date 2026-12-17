@@ -1,21 +1,11 @@
-import { API_BASE_URL } from "@/lib/config";
-import axios from "axios";
+import { backendApi } from "@/lib/api";
 
-
-
-// Get comprehensive stats by userId
- const getUserStats = async (userId) => {
+// Get comprehensive workspace-scoped stats for userId
+const getUserStats = async (userId) => {
   try {
-    
-    const response = await axios.get(
-      `${API_BASE_URL}/api/auth/get-dashboard-analytics/${userId}`,
-      {
-        headers: {
-          "Content-Type": "application/json",
-        }
-      }
+    const response = await backendApi.get(
+      `/api/auth/get-dashboard-analytics/${userId}`
     );
-
     return response.data;
   } catch (error) {
     console.error("Error fetching stats:", error);

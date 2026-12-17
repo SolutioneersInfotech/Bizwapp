@@ -64,9 +64,16 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
           try {
             const backendRes = await apiFetch<{ user: AppUser }>("/api/auth/me");
             if (isMounted() && backendRes?.user) {
-              setUser(backendRes.user);
+              const mergedUser: AppUser = {
+                ...backendRes.user,
+                firstName: backendRes.user.firstName || oidcData.user?.firstName || "",
+                lastName: backendRes.user.lastName || oidcData.user?.lastName || "",
+                email: backendRes.user.email || oidcData.user?.email || "",
+                avatar: backendRes.user.avatar || oidcData.user?.avatar || "",
+              };
+              setUser(mergedUser);
               setIsAuthenticated(true);
-              localStorage.setItem("user", JSON.stringify(backendRes.user));
+              localStorage.setItem("user", JSON.stringify(mergedUser));
               return;
             }
           } catch (err: any) {
@@ -84,6 +91,12 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
               ) {
                 window.location.assign("/auth/link-account?reason=social_link_required");
               }
+              return;
+            }
+            // Keep verified OIDC display identity if backend /me is temporarily unreachable
+            if (isMounted() && oidcData.user) {
+              setUser(oidcData.user);
+              setIsAuthenticated(true);
               return;
             }
             throw err;

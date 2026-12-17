@@ -8,6 +8,7 @@ import {
   refreshTokens,
   sessionCookieOptions,
   verifyAccessToken,
+  verifyIdTokenSignature,
 } from "@/lib/server/oidc";
 
 export const dynamic = "force-dynamic";
@@ -30,12 +31,28 @@ export async function GET(req: NextRequest) {
 
   const access = req.cookies.get(ACCESS_COOKIE)?.value;
   const refresh = req.cookies.get(REFRESH_COOKIE)?.value;
+  const idToken = req.cookies.get(ID_COOKIE)?.value;
+
+  const hydrateUser = async (accessClaims: Record<string, unknown>, idTok?: string) => {
+    let merged = accessClaims;
+    if (idTok) {
+      try {
+        const idClaims = await verifyIdTokenSignature(idTok);
+        if (String(idClaims.sub) === String(accessClaims.sub)) {
+          merged = { ...idClaims, ...accessClaims, sub: accessClaims.sub };
+        }
+      } catch {
+        // Ignore expired/invalid id_token; accessClaims still authenticates session
+      }
+    }
+    return claimsToUser(merged);
+  };
 
   if (access) {
     try {
       const claims = await verifyAccessToken(access);
       return NextResponse.json(
-        { authenticated: true, user: claimsToUser(claims) },
+        { authenticated: true, user: await hydrateUser(claims, idToken) },
         { headers: { "Cache-Control": "no-store" } },
       );
     } catch {
@@ -52,7 +69,7 @@ export async function GET(req: NextRequest) {
     const tokens = await refreshTokens(refresh);
     const claims = await verifyAccessToken(tokens.access_token);
     const res = NextResponse.json(
-      { authenticated: true, user: claimsToUser(claims) },
+      { authenticated: true, user: await hydrateUser(claims, tokens.id_token || idToken) },
       { headers: { "Cache-Control": "no-store" } },
     );
     res.cookies.set(ACCESS_COOKIE, tokens.access_token, sessionCookieOptions(tokens.expires_in));

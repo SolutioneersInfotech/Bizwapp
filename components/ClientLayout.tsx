@@ -236,30 +236,18 @@ export default function ClientLayout({
   return (
     <div className="flex min-h-screen">
       {showSidebar ? (
-        <div className="flex h-screen w-full">
+        <div className="flex h-screen w-full overflow-hidden">
           {/* Desktop Sidebar */}
-          <div className="hidden md:flex w-[280px]">
+          <div className="hidden md:flex shrink-0">
             <AppSidebar />
           </div>
 
           {/* Mobile Sidebar Sheet */}
-          <div className="md:hidden fixed top-1 left-1 z-50">
-            <Sheet open={isSidebarOpen} onOpenChange={setIsSidebarOpen}>
-              <SheetTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="!p-1 !h-8 !w-8 mt-3 mt-[12px]"
-                  onClick={() => setIsSidebarOpen(true)}
-                >
-                  <PanelLeft className="h-12 w-12" />
-                </Button>
-              </SheetTrigger>
-
-              <SheetContent
-                side="left"
-                className="h-full overflow-y-auto max-h-screen"
-              >
+          <Sheet open={isSidebarOpen} onOpenChange={setIsSidebarOpen}>
+            <SheetContent
+              side="left"
+              className="h-full overflow-y-auto max-h-screen w-[280px] p-0"
+            >
                 <SidebarHeader className="flex flex-col gap-4">
                   <div className="flex items-center gap-2">
                     <div className="flex h-8 w-8 items-center justify-center rounded-md bg-primary">
@@ -412,10 +400,25 @@ export default function ClientLayout({
                 </SidebarContent>
               </SheetContent>
             </Sheet>
-          </div>
 
-          {/* Main content */}
-          <main className="flex-1 overflow-auto">
+          {/* Main content column */}
+          <div className="flex flex-1 flex-col min-w-0 overflow-hidden">
+            <header className="md:hidden sticky top-0 z-30 flex h-14 shrink-0 items-center justify-between border-b bg-background/95 backdrop-blur px-4">
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label="Open navigation menu"
+                onClick={() => setIsSidebarOpen(true)}
+              >
+                <PanelLeft className="h-5 w-5" />
+              </Button>
+              <Link href="/dashboard" className="text-sm font-semibold text-[#0F172A]">
+                BizWapp
+              </Link>
+              <div className="w-9" aria-hidden="true" />
+            </header>
+
+            <main className="flex-1 overflow-y-auto">
             <NewChatDialog
               open={newChatDialogOpen}
               onOpenChange={setNewChatDialogOpen}
@@ -432,7 +435,8 @@ export default function ClientLayout({
               onSubmit={handleCreateTemplate}
             />
             {children}
-          </main>
+            </main>
+          </div>
         </div>
       ) : (
         <div className="flex-1 overflow-auto w-full">{children}</div>
