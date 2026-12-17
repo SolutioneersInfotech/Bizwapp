@@ -4,7 +4,9 @@ import { usePathname } from "next/navigation";
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
 import { AppSidebar } from "@/components/app-sidebar";
-import { Menu, PanelLeft, Search, Zap } from "lucide-react";
+import { Menu, PanelLeft, Search, Zap, Building2 } from "lucide-react";
+import { WorkspaceSwitcher } from "./WorkspaceSwitcher";
+import { SidebarUserMenu } from "./SidebarUserMenu";
 import {
   Home,
   MessageSquare,
@@ -54,7 +56,6 @@ const mainMenuItems = [
     title: "Conversations",
     icon: MessageSquare,
     url: "/conversations",
-    badge: 12,
   },
   {
     title: "Contacts",
@@ -76,6 +77,11 @@ const mainMenuItems = [
     title: "Settings",
     icon: Settings,
     url: "/settings",
+  },
+  {
+    title: "Workspace & Team",
+    icon: Building2,
+    url: "/settings/workspace",
   },
 ];
 
@@ -276,6 +282,7 @@ export default function ClientLayout({
                       BizWapp
                     </span>
                   </div>
+                  <WorkspaceSwitcher />
                   {/* <div className="relative">
                     <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
                     <Input
@@ -379,29 +386,27 @@ export default function ClientLayout({
                         </Dialog>
                       </div>
                     </SidebarGroupContent>
-                    <SidebarFooter className="p-4">
-                      <div className="flex flex-col gap-2">
-                        <Button
-                          variant="ghost"
-                          className="justify-start gap-2"
-                          onClick={handleSidebarClose}
-                        >
-                          <Bell className="h-4 w-4" />
-                          <Link href={"/notifications"}>
-                            <span>Notifications</span>
-                          </Link>
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          className="justify-start gap-2"
-                          onClick={handleSidebarClose}
-                        >
-                          <HelpCircle className="h-4 w-4" />
-                          <Link href={"/help-support"}>
-                            <span>Help & Support</span>
-                          </Link>
-                        </Button>
-                      </div>
+                    <SidebarFooter className="p-2 mt-2">
+                      <SidebarMenu>
+                        <SidebarMenuItem>
+                          <SidebarMenuButton asChild onClick={handleSidebarClose}>
+                            <Link href="/notifications">
+                              <Bell className="h-4 w-4" />
+                              <span>Notifications</span>
+                            </Link>
+                          </SidebarMenuButton>
+                        </SidebarMenuItem>
+                        <SidebarMenuItem>
+                          <SidebarMenuButton asChild onClick={handleSidebarClose}>
+                            <Link href="/help-support">
+                              <HelpCircle className="h-4 w-4" />
+                              <span>Help &amp; Support</span>
+                            </Link>
+                          </SidebarMenuButton>
+                        </SidebarMenuItem>
+                      </SidebarMenu>
+                      <SidebarSeparator className="my-1" />
+                      <SidebarUserMenu onNavigate={handleSidebarClose} />
                     </SidebarFooter>
                   </SidebarGroup>
                 </SidebarContent>

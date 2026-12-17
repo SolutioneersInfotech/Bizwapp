@@ -24,6 +24,7 @@ import { Badge } from "@/components/ui/badge";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { useAuth } from "@/contexts/AuthContext";
 import { useAnalytics } from "@/contexts/AnalyticsContext";
+import { useWorkspace } from "@/contexts/WorkspaceContext";
 import useUser from "../../hooks/api/getuser";
 import getUserStats from "../../hooks/api/getAnalytics";
 import { Spinner } from "@/components/ui/spinner";
@@ -67,6 +68,7 @@ export default function DashboardPage() {
   const router = useRouter();
   const { isAuthenticated, isLoading } = useAuth();
   const { analytics, refreshAnalytics } = useAnalytics();
+  const { activeWorkspace, whatsappAccounts } = useWorkspace();
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [userId, setUserId] = useState<string | null>(null);
   const [messages, setMessages] = useState<RecentConversationItem[]>([]);
@@ -176,6 +178,29 @@ export default function DashboardPage() {
           </TabsList>
 
           <TabsContent value="overview" className="space-y-4">
+            {whatsappAccounts.length === 0 && (
+              <Card className="rounded-xl border border-emerald-200 bg-emerald-50/60">
+                <CardHeader className="pb-3">
+                  <CardTitle className="text-base text-[#064E3B]">
+                    Finish setting up {activeWorkspace?.name || "your workspace"}
+                  </CardTitle>
+                  <CardDescription className="text-[#475569]">
+                    Connect your Meta WhatsApp Business account to start sending templates and receiving customer messages.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="flex flex-wrap gap-3">
+                  <Button asChild size="sm" className="bg-[#00875A] hover:bg-[#064E3B]">
+                    <Link href="/settings/workspace">Connect WhatsApp Account</Link>
+                  </Button>
+                  <Button asChild size="sm" variant="outline">
+                    <Link href="/contacts">Import Contacts</Link>
+                  </Button>
+                  <Button asChild size="sm" variant="outline">
+                    <Link href="/templates">Review Templates</Link>
+                  </Button>
+                </CardContent>
+              </Card>
+            )}
             <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
               <Card className="w-full overflow-hidden rounded-xl border bg-card text-card-foreground shadow transition-all hover:shadow-md">
                 <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
@@ -404,10 +429,14 @@ export default function DashboardPage() {
                         </div>
                       ))
                     ) : (
-                      // Jab API call khatam ho gayi aur koi data nahi mila
-                      <p className="flex justify-center py-8">
-                        No contacts found
-                      </p>
+                      <div className="flex flex-col items-center justify-center py-8 text-center gap-2">
+                        <p className="text-sm text-muted-foreground">
+                          No recent conversations yet
+                        </p>
+                        <Button asChild size="sm" variant="outline">
+                          <Link href="/conversations">Start a Conversation</Link>
+                        </Button>
+                      </div>
                     )}
                   </div>
                 </CardContent>

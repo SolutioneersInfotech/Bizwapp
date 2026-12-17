@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
+import { Suspense, useEffect, useState } from "react";
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   Card,
   CardContent,
@@ -38,14 +39,31 @@ import {
   LogOut,
 } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
+import { useWorkspace } from "@/contexts/WorkspaceContext";
 import { useToast } from "@/hooks/use-toast";
 import { useTheme } from "next-themes";
 
-export default function SettingsPage() {
+const VALID_TABS = new Set(["profile", "notifications", "api", "appearance", "account"]);
+
+function SettingsPageInner() {
   const router = useRouter();
-  const { authConfig, logout, updateConfig } = useAuth();
+  const searchParams = useSearchParams();
+  const { user: authUser, setSession, authConfig, logout, updateConfig } = useAuth();
+  const { activeWorkspace, activeRole } = useWorkspace();
   const { toast } = useToast();
   const { theme, setTheme } = useTheme();
+
+  const tabParam = searchParams?.get("tab") || "profile";
+  const [activeTab, setActiveTab] = useState(
+    VALID_TABS.has(tabParam) ? tabParam : "profile"
+  );
+
+  useEffect(() => {
+    const next = searchParams?.get("tab");
+    if (next && VALID_TABS.has(next)) {
+      setActiveTab(next);
+    }
+  }, [searchParams]);
 
   const [isLoading, setIsLoading] = useState(false);
 
@@ -58,6 +76,17 @@ export default function SettingsPage() {
   });
 
   useEffect(() => {
+    if (authUser) {
+      setUser((prev) => ({
+        fullName:
+          `${authUser.firstName || ""} ${authUser.lastName || ""}`.trim() ||
+          prev.fullName,
+        email: authUser.email || prev.email,
+        phone: authUser.phone || prev.phone,
+        profileBio: prev.profileBio,
+      }));
+      return;
+    }
     try {
       const raw = localStorage.getItem("user");
       if (raw) {
@@ -73,7 +102,7 @@ export default function SettingsPage() {
     } catch {
       // ignore invalid JSON
     }
-  }, []);
+  }, [authUser]);
 
   // Notification settings
   const [emailNotifications, setEmailNotifications] = useState(true);
@@ -111,6 +140,7 @@ export default function SettingsPage() {
       const [firstName, ...lastNameParts] = user.fullName.trim().split(" ");
       const lastName = lastNameParts.join(" ");
       const updatedUser = {
+        ...(authUser || { id: "" }),
         firstName,
         lastName,
         email: user.email,
@@ -118,6 +148,9 @@ export default function SettingsPage() {
         profileBio: user.profileBio,
       };
       localStorage.setItem("user", JSON.stringify(updatedUser));
+      if (authUser?.id) {
+        setSession(updatedUser);
+      }
 
       toast({
         title: "Profile Updated",
@@ -193,7 +226,7 @@ export default function SettingsPage() {
         <h1 className="text-3xl font-bold ml-4 md:m-0">Settings</h1>
       </div>
 
-      <Tabs defaultValue="profile" className="space-y-4">
+      <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
         <TabsList className="grid grid-cols-2 md:grid-cols-5 lg:w-[600px]">
           <TabsTrigger value="profile" className="flex items-center gap-2">
             <User className="h-4 w-4" />
@@ -596,82 +629,63 @@ export default function SettingsPage() {
             <CardHeader>
               <CardTitle>Account Settings</CardTitle>
               <CardDescription>
-                Manage your account and subscription
+                Manage your workspace access, authentication, and data controls
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-6">
               <div className="space-y-4">
-                <h3 className="text-lg font-medium">Subscription</h3>
-                <div className="rounded-lg border p-4">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <h4 className="font-medium">Business Pro Plan</h4>
-                      <p className="text-sm text-muted-foreground">
-                        $49.99/month, billed monthly
-                      </p>
-                    </div>
-                    <Button variant="outline" size="sm">
-                      Manage
-                    </Button>
+                <h3 className="text-lg font-medium">Active Workspace</h3>
+                <div className="rounded-lg border p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <h4 className="font-medium">
+                      {activeWorkspace?.name || "Default Workspace"}
+                    </h4>
+                    <p className="text-sm text-muted-foreground capitalize">
+                      Role: {activeRole || "member"}
+                    </p>
                   </div>
-                  <div className="mt-4 grid grid-cols-2 gap-2 text-sm">
-                    <div className="flex items-center gap-2">
-                      <CheckCircleIcon className="h-4 w-4 text-green-500" />
-                      <span>Unlimited messages</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <CheckCircleIcon className="h-4 w-4 text-green-500" />
-                      <span>Advanced analytics</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <CheckCircleIcon className="h-4 w-4 text-green-500" />
-                      <span>Custom templates</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <CheckCircleIcon className="h-4 w-4 text-green-500" />
-                      <span>Priority support</span>
-                    </div>
-                  </div>
+                  <Button variant="outline" size="sm" asChild>
+                    <Link href="/settings/workspace">
+                      Manage Workspace &amp; WhatsApp
+                    </Link>
+                  </Button>
                 </div>
               </div>
 
               <Separator />
 
               <div className="space-y-4">
-                <h3 className="text-lg font-medium">Security</h3>
-                <div className="space-y-2">
-                  <Button variant="outline">Change Password</Button>
-                  <p className="text-sm text-muted-foreground">
-                    Last changed 3 months ago
-                  </p>
-                </div>
-
-                <div className="space-y-2">
-                  <Button variant="outline">
-                    Enable Two-Factor Authentication
+                <h3 className="text-lg font-medium">Authentication &amp; Security</h3>
+                <div className="flex flex-wrap gap-3">
+                  <Button variant="outline" asChild>
+                    <Link href="/forgot-password">Reset Password</Link>
                   </Button>
-                  <p className="text-sm text-muted-foreground">
-                    Add an extra layer of security to your account
-                  </p>
+                  <Button variant="outline" asChild>
+                    <Link href="/auth/link-account">Link Sign-In Provider</Link>
+                  </Button>
                 </div>
+                <p className="text-sm text-muted-foreground">
+                  Sign-in provider: {authUser?.authProvider || "Centralized / Email"}
+                </p>
               </div>
 
               <Separator />
 
               <div className="space-y-4">
                 <h3 className="text-lg font-medium text-destructive">
-                  Danger Zone
+                  Session &amp; Data Deletion
                 </h3>
-                <div className="space-y-4">
+                <div className="flex flex-wrap gap-3">
                   <Button variant="destructive" onClick={handleLogout}>
                     <LogOut className="mr-2 h-4 w-4" />
-                    Log Out
+                    Sign Out
                   </Button>
                   <Button
                     variant="outline"
                     className="text-destructive border-destructive"
+                    asChild
                   >
-                    Delete Account
+                    <Link href="/data-deletion">Data &amp; Account Deletion</Link>
                   </Button>
                 </div>
               </div>
@@ -680,6 +694,14 @@ export default function SettingsPage() {
         </TabsContent>
       </Tabs>
     </div>
+  );
+}
+
+export default function SettingsPage() {
+  return (
+    <Suspense fallback={<div className="container mx-auto py-8 text-sm text-muted-foreground">Loading settings...</div>}>
+      <SettingsPageInner />
+    </Suspense>
   );
 }
 

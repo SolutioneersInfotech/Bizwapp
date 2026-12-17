@@ -43,6 +43,7 @@ import useSendWhatsAppMessage from "@/hooks/api/useSendWhatsAppMessage ";
 import { useToast } from "@/hooks/use-toast";
 import Image from "next/image";
 import { WorkspaceSwitcher } from "./WorkspaceSwitcher";
+import { SidebarUserMenu } from "./SidebarUserMenu";
 import { useWorkspace } from "@/contexts/WorkspaceContext";
 
 
@@ -331,21 +332,27 @@ export function AppSidebar() {
           </SidebarGroup>
         )}
       </SidebarContent>
-      <SidebarFooter className="p-4">
-        <div className="flex flex-col gap-2">
-          <Button variant="ghost" className="justify-start gap-2">
-            <Bell className="h-4 w-4" />
-            <Link href={"/notifications"}>
-              <span>Notifications</span>
-            </Link>
-          </Button>
-          <Button variant="ghost" className="justify-start gap-2">
-            <HelpCircle className="h-4 w-4" />
-            <Link href={"/help-support"}>
-              <span>Help & Support</span>
-            </Link>
-          </Button>
-        </div>
+      <SidebarFooter className="p-2">
+        <SidebarMenu>
+          <SidebarMenuItem>
+            <SidebarMenuButton asChild tooltip="Notifications">
+              <Link href="/notifications">
+                <Bell className="h-4 w-4" />
+                <span>Notifications</span>
+              </Link>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+          <SidebarMenuItem>
+            <SidebarMenuButton asChild tooltip="Help & Support">
+              <Link href="/help-support">
+                <HelpCircle className="h-4 w-4" />
+                <span>Help &amp; Support</span>
+              </Link>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+        </SidebarMenu>
+        <SidebarSeparator className="my-1" />
+        <SidebarUserMenu />
       </SidebarFooter>
     </Sidebar>
   );
