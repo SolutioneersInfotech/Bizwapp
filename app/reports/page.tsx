@@ -1,24 +1,19 @@
-"use client"
+"use client";
 
-import { useState } from "react"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { Button } from "@/components/ui/button"
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import type { DateRange } from "react-day-picker";
 import {
-  Download,
-  ArrowUpRight,
+  AlertCircle,
   ArrowDownRight,
-  MessageSquare,
-  Users,
-  CheckCircle,
+  ArrowUpRight,
+  CheckCircle2,
   Clock,
+  Download,
+  Loader2,
+  MessageSquare,
   RefreshCw,
-} from "lucide-react"
-import { useAnalytics } from "@/contexts/AnalyticsContext"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { DateRangePicker } from "@/components/date-range-picker"
-import type { DateRange } from "react-day-picker"
-import { useToast } from "@/hooks/use-toast"
+  Users,
+} from "lucide-react";
 import {
   Area,
   AreaChart,
@@ -27,340 +22,551 @@ import {
   CartesianGrid,
   Cell,
   Legend,
-  Line,
-  LineChart,
   Pie,
   PieChart,
   ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
-} from "recharts"
+} from "recharts";
+import { useWorkspace } from "@/contexts/WorkspaceContext";
+import { useToast } from "@/hooks/use-toast";
+import { DateRangePicker } from "@/components/date-range-picker";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  downloadReportCsv,
+  fetchWorkspaceAnalytics,
+  formatPeriodChange,
+  type WorkspaceAnalyticsReport,
+} from "@/lib/reports-api";
+
+const CONSENT_COLORS = ["#00875A", "#E11D48", "#94A3B8"];
 
 export default function ReportsPage() {
-  const { analytics, refreshAnalytics, isLoading } = useAnalytics()
-  const { toast } = useToast()
-  const [dateRange, setDateRange] = useState<DateRange | undefined>({ from: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000), to: new Date() })
-  const [reportType, setReportType] = useState("messages")
+  const { activeWorkspace } = useWorkspace();
+  const { toast } = useToast();
 
-  const handleRefreshData = () => {
-    refreshAnalytics()
-    toast({
-      title: "Data Refreshed",
-      description: "Report data has been updated",
-    })
-  }
+  const [preset, setPreset] = useState<"7d" | "30d" | "90d" | "custom">("30d");
+  const [dateRange, setDateRange] = useState<DateRange | undefined>(() => ({
+    from: new Date(Date.now() - 29 * 24 * 60 * 60 * 1000),
+    to: new Date(),
+  }));
+  const [phoneNumberId, setPhoneNumberId] = useState("all");
+  const [agentUserId, setAgentUserId] = useState("all");
+  const [activeTab, setActiveTab] = useState<"messages" | "team" | "contacts" | "templates">(
+    "messages",
+  );
 
-  const handleExportData = () => {
-    toast({
-      title: "Export Started",
-      description: "Your report is being prepared for download",
-    })
+  const [report, setReport] = useState<WorkspaceAnalyticsReport | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [exporting, setExporting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-    // In a real app, this would trigger a download
-    setTimeout(() => {
+  const timezone = useMemo(() => {
+    try {
+      return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+    } catch {
+      return "UTC";
+    }
+  }, []);
+
+  const queryParams = useMemo(
+    () => ({
+      startDate: dateRange?.from?.toISOString(),
+      endDate: dateRange?.to?.toISOString(),
+      timezone,
+      phoneNumberId,
+      agentUserId,
+    }),
+    [dateRange, timezone, phoneNumberId, agentUserId],
+  );
+
+  const loadReport = useCallback(async () => {
+    if (!activeWorkspace) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const data = await fetchWorkspaceAnalytics(queryParams);
+      setReport(data);
+    } catch (err: any) {
+      setError(err?.message || "Failed to load workspace analytics.");
+    } finally {
+      setLoading(false);
+    }
+  }, [activeWorkspace, queryParams]);
+
+  useEffect(() => {
+    void loadReport();
+  }, [loadReport]);
+
+  const handlePresetChange = (val: "7d" | "30d" | "90d") => {
+    setPreset(val);
+    const days = val === "7d" ? 6 : val === "30d" ? 29 : 89;
+    setDateRange({
+      from: new Date(Date.now() - days * 24 * 60 * 60 * 1000),
+      to: new Date(),
+    });
+  };
+
+  const handleExport = async () => {
+    setExporting(true);
+    try {
+      await downloadReportCsv(activeTab, queryParams);
       toast({
-        title: "Export Complete",
-        description: "Your report has been downloaded",
-      })
-    }, 1500)
-  }
+        title: "CSV exported",
+        description: `Downloaded ${activeTab} report for ${activeWorkspace?.name || "workspace"}.`,
+      });
+    } catch (err: any) {
+      toast({
+        title: "Export failed",
+        description: err?.message || "Could not export report CSV.",
+        variant: "destructive",
+      });
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const sentDelta = formatPeriodChange(report?.previousPeriod.sentChangePct);
+  const deliveredDelta = formatPeriodChange(report?.previousPeriod.deliveredChangePct);
+  const contactsDelta = formatPeriodChange(report?.previousPeriod.contactsChangePct);
+
+  const consentPieData = useMemo(() => {
+    if (!report) return [];
+    return [
+      { name: "Opted In", value: report.contacts.optedIn },
+      { name: "Opted Out", value: report.contacts.optedOut },
+      { name: "Unknown", value: report.contacts.unknownConsent },
+    ].filter((d) => d.value > 0);
+  }, [report]);
 
   return (
-    <div className="flex flex-col">
-      <div className="flex-1 space-y-4 p-3 pt-3 md:p-8">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-          <h2 className="text-3xl font-bold tracking-tight ml-8 md:m-0">Reports & Analytics</h2>
-          <div className="flex items-center gap-2">
-            <Button variant="outline" size="sm" className="h-8 gap-1" onClick={handleExportData}>
-              <Download className="h-3.5 w-3.5" />
-              <span>Export</span>
-            </Button>
-            <Button size="sm" className="h-8 gap-1" onClick={handleRefreshData} disabled={isLoading}>
-              <RefreshCw className={`h-3.5 w-3.5 ${isLoading ? "animate-spin" : ""}`} />
-              <span>{isLoading ? "Refreshing..." : "Refresh"}</span>
-            </Button>
-          </div>
+    <div className="space-y-6">
+      {/* Header & Controls */}
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-[#0F172A]">
+            Reports &amp; Analytics
+          </h1>
+          <p className="mt-1 text-sm text-[#475569]">
+            Workspace-scoped messaging, team workload, contact consent, and template analytics (
+            {timezone}).
+          </p>
         </div>
 
-        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-          <Card className="overflow-hidden rounded-xl border bg-card text-card-foreground shadow transition-all hover:shadow-md">
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium">Total Messages</CardTitle>
-              <MessageSquare className="h-4 w-4 text-muted-foreground" />
-            </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold">{analytics.totalSent.toLocaleString()}</div>
-              <p className="text-xs text-muted-foreground">
-                <span className="text-green-500 flex items-center">
-                  <ArrowUpRight className="mr-1 h-3 w-3" />
-                  +12.5% from last month
-                </span>
-              </p>
-            </CardContent>
-          </Card>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={exporting || loading}
+            onClick={() => void handleExport()}
+          >
+            <Download className="mr-1.5 h-4 w-4" />
+            {exporting ? "Exporting..." : `Export ${activeTab} CSV`}
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            disabled={loading}
+            onClick={() => void loadReport()}
+            className="bg-[#00875A] text-white hover:bg-[#064E3B]"
+          >
+            <RefreshCw className={`mr-1.5 h-4 w-4 ${loading ? "animate-spin" : ""}`} />
+            Refresh
+          </Button>
+        </div>
+      </div>
 
-          <Card className="overflow-hidden rounded-xl border bg-card text-card-foreground shadow transition-all hover:shadow-md">
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium">Delivered Messages</CardTitle>
-              <Users className="h-4 w-4 text-muted-foreground" />
-            </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold">{analytics.totalDelivered.toLocaleString()}</div>
-              <p className="text-xs text-muted-foreground">
-                Verified outbound deliveries
-              </p>
-            </CardContent>
-          </Card>
-
-          <Card className="overflow-hidden rounded-xl border bg-card text-card-foreground shadow transition-all hover:shadow-md">
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium">Delivery Rate</CardTitle>
-              <CheckCircle className="h-4 w-4 text-muted-foreground" />
-            </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold">{analytics.deliveryRate.toFixed(1)}%</div>
-              <p className="text-xs text-muted-foreground">
-                <span className="text-green-500 flex items-center">
-                  <ArrowUpRight className="mr-1 h-3 w-3" />
-                  +2.3% from last month
-                </span>
-              </p>
-            </CardContent>
-          </Card>
-
-          <Card className="overflow-hidden rounded-xl border bg-card text-card-foreground shadow transition-all hover:shadow-md">
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium">Read Rate</CardTitle>
-              <Clock className="h-4 w-4 text-muted-foreground" />
-            </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold">{analytics.readRate.toFixed(1)}%</div>
-              <p className="text-xs text-muted-foreground">
-                <span className="text-red-500 flex items-center">
-                  <ArrowDownRight className="mr-1 h-3 w-3" />
-                  -1.2% from last month
-                </span>
-              </p>
-            </CardContent>
-          </Card>
+      {/* Filters Bar */}
+      <div className="flex flex-wrap items-center gap-3 rounded-xl border border-[#E2E8F0] bg-white p-4">
+        <div className="flex items-center gap-1 rounded-lg bg-[#F8FAFC] p-1">
+          {(["7d", "30d", "90d"] as const).map((p) => (
+            <button
+              key={p}
+              type="button"
+              onClick={() => handlePresetChange(p)}
+              className={`rounded-md px-2.5 py-1 text-xs font-medium ${
+                preset === p
+                  ? "bg-white text-[#0F172A] shadow-sm"
+                  : "text-[#64748B] hover:text-[#0F172A]"
+              }`}
+            >
+              Last {p.replace("d", " days")}
+            </button>
+          ))}
         </div>
 
-        <Tabs defaultValue="overview" className="w-full md:w-auto mb-8  md:mb-0">
-          <TabsList className="bg-gray-200 grid grid-cols-2 gap-2 md:flex md:space-x-2">
-            <TabsTrigger value="overview">Overview</TabsTrigger>
-            <TabsTrigger value="messages">Messages</TabsTrigger>
-            <TabsTrigger value="contacts">Contacts</TabsTrigger>
-            <TabsTrigger value="templates">Templates</TabsTrigger>
-          </TabsList>
-          <div className="flex flex-col md:flex-row gap-4 items-start md:items-center justify-between">
+        <DateRangePicker
+          date={dateRange}
+          onDateChange={(next: DateRange | undefined) => {
+            setPreset("custom");
+            setDateRange(next);
+          }}
+        />
 
+        <Select value={phoneNumberId} onValueChange={setPhoneNumberId}>
+          <SelectTrigger className="w-48">
+            <SelectValue placeholder="All WhatsApp Numbers" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All WhatsApp Numbers</SelectItem>
+            {(report?.filters.accounts || []).map((acc) => (
+              <SelectItem key={acc.phoneNumberId} value={acc.phoneNumberId}>
+                {acc.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
 
+        <Select value={agentUserId} onValueChange={setAgentUserId}>
+          <SelectTrigger className="w-44">
+            <SelectValue placeholder="All Agents" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All Team Agents</SelectItem>
+            {(report?.filters.agents || []).map((ag) => (
+              <SelectItem key={ag.userId} value={ag.userId}>
+                {ag.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
 
-            <div className="flex flex-col sm:flex-row gap-2 w-full md:w-auto">
-              <Select value={reportType} onValueChange={setReportType}>
-                <SelectTrigger className="w-full sm:w-[180px]">
-                  <SelectValue placeholder="Report Type" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="messages">Message Activity</SelectItem>
-                  <SelectItem value="engagement">Engagement</SelectItem>
-                  <SelectItem value="contacts">Contact Growth</SelectItem>
-                  <SelectItem value="templates">Template Usage</SelectItem>
-                </SelectContent>
-              </Select>
+      {error && (
+        <div className="flex items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700">
+          <span className="flex items-center gap-2">
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            {error}
+          </span>
+          <Button size="sm" variant="outline" onClick={() => void loadReport()}>
+            Retry
+          </Button>
+        </div>
+      )}
 
-              <DateRangePicker date={dateRange} onDateChange={setDateRange} />
-            </div>
+      {loading && !report ? (
+        <div className="flex items-center gap-2 rounded-xl border border-[#E2E8F0] bg-white p-10 text-sm text-[#64748B]">
+          <Loader2 className="h-4 w-4 animate-spin text-[#00875A]" />
+          Aggregating workspace analytics...
+        </div>
+      ) : report ? (
+        <>
+          {/* KPI Summary Cards */}
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <Card>
+              <CardHeader className="flex flex-row items-center justify-between pb-2">
+                <CardTitle className="text-sm font-medium text-[#475569]">
+                  Outbound Sent
+                </CardTitle>
+                <MessageSquare className="h-4 w-4 text-[#00875A]" />
+              </CardHeader>
+              <CardContent>
+                <div className="text-2xl font-bold text-[#0F172A]">
+                  {report.summary.sent.toLocaleString()}
+                </div>
+                <p className="mt-1 flex items-center gap-1 text-xs text-[#64748B]">
+                  {sentDelta.positive === true && (
+                    <ArrowUpRight className="h-3.5 w-3.5 text-emerald-600" />
+                  )}
+                  {sentDelta.positive === false && (
+                    <ArrowDownRight className="h-3.5 w-3.5 text-rose-600" />
+                  )}
+                  <span>{sentDelta.label}</span>
+                </p>
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader className="flex flex-row items-center justify-between pb-2">
+                <CardTitle className="text-sm font-medium text-[#475569]">
+                  Delivery Rate
+                </CardTitle>
+                <CheckCircle2 className="h-4 w-4 text-[#00875A]" />
+              </CardHeader>
+              <CardContent>
+                <div className="text-2xl font-bold text-[#0F172A]">
+                  {report.summary.deliveryRate}%
+                </div>
+                <p className="mt-1 text-xs text-[#64748B]">
+                  {report.summary.delivered.toLocaleString()} delivered ·{" "}
+                  {report.summary.readRate}% read ({deliveredDelta.label})
+                </p>
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader className="flex flex-row items-center justify-between pb-2">
+                <CardTitle className="text-sm font-medium text-[#475569]">
+                  Avg First Response
+                </CardTitle>
+                <Clock className="h-4 w-4 text-[#00875A]" />
+              </CardHeader>
+              <CardContent>
+                <div className="text-2xl font-bold text-[#0F172A]">
+                  {report.team.avgFirstResponseMinutes !== null
+                    ? `${report.team.avgFirstResponseMinutes} min`
+                    : "Insufficient data"}
+                </div>
+                <p className="mt-1 text-xs text-[#64748B]">
+                  {report.team.openThreads} open · {report.team.resolvedThreads} resolved threads
+                </p>
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader className="flex flex-row items-center justify-between pb-2">
+                <CardTitle className="text-sm font-medium text-[#475569]">
+                  Workspace Contacts
+                </CardTitle>
+                <Users className="h-4 w-4 text-[#00875A]" />
+              </CardHeader>
+              <CardContent>
+                <div className="text-2xl font-bold text-[#0F172A]">
+                  {report.contacts.total.toLocaleString()}
+                </div>
+                <p className="mt-1 text-xs text-[#64748B]">
+                  +{report.contacts.newInPeriod} in period ({contactsDelta.label})
+                </p>
+              </CardContent>
+            </Card>
           </div>
 
+          <Tabs
+            value={activeTab}
+            onValueChange={(v) => setActiveTab(v as typeof activeTab)}
+            className="space-y-4"
+          >
+            <TabsList>
+              <TabsTrigger value="messages">Messaging</TabsTrigger>
+              <TabsTrigger value="team">Team Performance</TabsTrigger>
+              <TabsTrigger value="contacts">Contacts &amp; Consent</TabsTrigger>
+              <TabsTrigger value="templates">Templates</TabsTrigger>
+            </TabsList>
 
-
-          <TabsContent value="messages">
-
-            <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-7">
-              <Card className="col-span-4 overflow-hidden rounded-xl border bg-card text-card-foreground shadow">
+            <TabsContent value="messages" className="space-y-4">
+              <Card>
                 <CardHeader>
-                  <CardTitle>Message Activity</CardTitle>
-                  <CardDescription>Message delivery and response rates over time</CardDescription>
+                  <CardTitle className="text-base">Message Volume &amp; Delivery Trend</CardTitle>
+                  <CardDescription>
+                    {report.metricDefinitions.deliveryRate}
+                  </CardDescription>
                 </CardHeader>
-                <CardContent className="pl-2">
-                  <div className="h-[300px] w-full">
+                <CardContent className="h-80">
+                  {report.dailyTrend.length === 0 ? (
+                    <div className="flex h-full items-center justify-center text-sm text-[#64748B]">
+                      No message activity recorded in this date range.
+                    </div>
+                  ) : (
                     <ResponsiveContainer width="100%" height="100%">
-                      <AreaChart
-                        data={analytics.dailyStats}
-                        margin={{
-                          top: 10,
-                          right: 30,
-                          left: 0,
-                          bottom: 0,
-                        }}
-                      >
-                        <CartesianGrid strokeDasharray="3 3" />
-                        <XAxis
-                          dataKey="date"
-                          tickFormatter={(date) =>
-                            new Date(date).toLocaleDateString("en-US", { month: "short", day: "numeric" })
-                          }
-                        />
-                        <YAxis />
+                      <AreaChart data={report.dailyTrend}>
+                        <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
+                        <XAxis dataKey="date" tick={{ fontSize: 11 }} />
+                        <YAxis tick={{ fontSize: 11 }} />
                         <Tooltip />
                         <Legend />
                         <Area
                           type="monotone"
                           dataKey="sent"
-                          stackId="1"
-                          stroke="#8884d8"
-                          fill="hsl(var(--primary))"
-                          fillOpacity={0.3}
+                          name="Sent"
+                          stroke="#00875A"
+                          fill="#D1FAE5"
                         />
                         <Area
                           type="monotone"
                           dataKey="delivered"
-                          stackId="2"
-                          stroke="#82ca9d"
-                          fill="hsl(var(--primary))"
-                          fillOpacity={0.6}
+                          name="Delivered"
+                          stroke="#0EA5E9"
+                          fill="#E0F2FE"
                         />
-                        <Area type="monotone" dataKey="read" stackId="3" stroke="#ffc658" fill="hsl(var(--primary))" />
+                        <Area
+                          type="monotone"
+                          dataKey="received"
+                          name="Inbound Received"
+                          stroke="#6366F1"
+                          fill="#E0E7FF"
+                        />
+                        <Area
+                          type="monotone"
+                          dataKey="failed"
+                          name="Failed"
+                          stroke="#E11D48"
+                          fill="#FFE4E6"
+                        />
                       </AreaChart>
                     </ResponsiveContainer>
-                  </div>
+                  )}
+                </CardContent>
+              </Card>
+            </TabsContent>
+
+            <TabsContent value="team" className="space-y-4">
+              <Card>
+                <CardHeader>
+                  <CardTitle className="text-base">Agent Workload &amp; Resolution</CardTitle>
+                  <CardDescription>
+                    Assigned open and resolved conversations per workspace member.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent>
+                  {report.team.agentWorkload.length === 0 ? (
+                    <p className="py-8 text-center text-sm text-[#64748B]">
+                      No active workspace agents found.
+                    </p>
+                  ) : (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left text-sm">
+                        <thead>
+                          <tr className="border-b border-[#E2E8F0] text-xs text-[#64748B]">
+                            <th className="py-2 pr-4">Agent</th>
+                            <th className="py-2 pr-4">Role</th>
+                            <th className="py-2 pr-4">Assigned</th>
+                            <th className="py-2 pr-4">Open</th>
+                            <th className="py-2">Resolved</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[#F1F5F9]">
+                          {report.team.agentWorkload.map((ag) => (
+                            <tr key={ag.userId}>
+                              <td className="py-2.5 pr-4 font-medium text-[#0F172A]">
+                                {ag.name}
+                              </td>
+                              <td className="py-2.5 pr-4 capitalize text-[#475569]">{ag.role}</td>
+                              <td className="py-2.5 pr-4">{ag.totalAssigned}</td>
+                              <td className="py-2.5 pr-4 text-amber-700">{ag.openCount}</td>
+                              <td className="py-2.5 text-emerald-700">{ag.resolvedCount}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+            </TabsContent>
+
+            <TabsContent value="contacts" className="grid gap-4 lg:grid-cols-2">
+              <Card>
+                <CardHeader>
+                  <CardTitle className="text-base">Contact Growth &amp; Opt-Out Trend</CardTitle>
+                </CardHeader>
+                <CardContent className="h-72">
+                  {report.contacts.dailyTrend.length === 0 ? (
+                    <div className="flex h-full items-center justify-center text-sm text-[#64748B]">
+                      No contacts added during this period.
+                    </div>
+                  ) : (
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart data={report.contacts.dailyTrend}>
+                        <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
+                        <XAxis dataKey="date" tick={{ fontSize: 11 }} />
+                        <YAxis tick={{ fontSize: 11 }} />
+                        <Tooltip />
+                        <Legend />
+                        <Bar dataKey="newContacts" name="New Contacts" fill="#00875A" />
+                        <Bar dataKey="optedOut" name="Opted Out" fill="#E11D48" />
+                      </BarChart>
+                    </ResponsiveContainer>
+                  )}
                 </CardContent>
               </Card>
 
-              <Card className="col-span-3 overflow-hidden rounded-xl border bg-card text-card-foreground shadow">
+              <Card>
                 <CardHeader>
-                  <CardTitle>Message Types</CardTitle>
-                  <CardDescription>Distribution of message types sent</CardDescription>
+                  <CardTitle className="text-base">WhatsApp Consent Breakdown</CardTitle>
                 </CardHeader>
-                <CardContent>
-                  <div className="h-[300px] w-full">
+                <CardContent className="h-72">
+                  {consentPieData.length === 0 ? (
+                    <div className="flex h-full items-center justify-center text-sm text-[#64748B]">
+                      No contacts in workspace yet.
+                    </div>
+                  ) : (
                     <ResponsiveContainer width="100%" height="100%">
                       <PieChart>
                         <Pie
-                          data={messageTypeData}
+                          data={consentPieData}
+                          dataKey="value"
+                          nameKey="name"
                           cx="50%"
                           cy="50%"
-                          labelLine={false}
-                          outerRadius={80}
-                          fill="#8884d8"
-                          dataKey="value"
-                          label={({ name, percent }) => `${name}: ${(percent * 100).toFixed(0)}%`}
+                          outerRadius={85}
+                          label
                         >
-                          {messageTypeData.map((entry, index) => (
-                            <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
+                          {consentPieData.map((entry, idx) => (
+                            <Cell
+                              key={entry.name}
+                              fill={CONSENT_COLORS[idx % CONSENT_COLORS.length]}
+                            />
                           ))}
                         </Pie>
                         <Tooltip />
                         <Legend />
                       </PieChart>
                     </ResponsiveContainer>
-                  </div>
+                  )}
                 </CardContent>
               </Card>
-            </div>
+            </TabsContent>
 
-          </TabsContent>
-
-          <TabsContent value="contacts">
-
-            <div className="grid gap-4 md:grid-cols-1">
-              <Card className="overflow-hidden rounded-xl border bg-card text-card-foreground shadow">
+            <TabsContent value="templates" className="space-y-4">
+              <Card>
                 <CardHeader>
-                  <CardTitle>Response Time</CardTitle>
-                  <CardDescription>Average time to respond to customer messages</CardDescription>
+                  <CardTitle className="text-base">Template Usage &amp; Delivery</CardTitle>
+                  <CardDescription>
+                    Approved: {report.templates.inventory.APPROVED} · Pending:{" "}
+                    {report.templates.inventory.PENDING} · Rejected:{" "}
+                    {report.templates.inventory.REJECTED}
+                  </CardDescription>
                 </CardHeader>
                 <CardContent>
-                  <div className="h-[300px] w-full">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <BarChart
-                        data={responseTimeData}
-                        margin={{
-                          top: 20,
-                          right: 30,
-                          left: 20,
-                          bottom: 5,
-                        }}
-                      >
-                        <CartesianGrid strokeDasharray="3 3" />
-                        <XAxis dataKey="name" />
-                        <YAxis />
-                        <Tooltip />
-                        <Legend />
-                        <Bar dataKey="time" fill="hsl(var(--primary))" />
-                      </BarChart>
-                    </ResponsiveContainer>
-                  </div>
+                  {report.templates.usage.length === 0 ? (
+                    <p className="py-8 text-center text-sm text-[#64748B]">
+                      No template dispatches recorded in this date range.
+                    </p>
+                  ) : (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left text-sm">
+                        <thead>
+                          <tr className="border-b border-[#E2E8F0] text-xs text-[#64748B]">
+                            <th className="py-2 pr-4">Template</th>
+                            <th className="py-2 pr-4">Sent</th>
+                            <th className="py-2 pr-4">Delivered</th>
+                            <th className="py-2 pr-4">Read</th>
+                            <th className="py-2">Failed</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[#F1F5F9]">
+                          {report.templates.usage.map((row) => (
+                            <tr key={row.templateName}>
+                              <td className="py-2.5 pr-4 font-mono text-xs font-semibold text-[#0F172A]">
+                                {row.templateName}
+                              </td>
+                              <td className="py-2.5 pr-4">{row.sent}</td>
+                              <td className="py-2.5 pr-4">{row.delivered}</td>
+                              <td className="py-2.5 pr-4">{row.read}</td>
+                              <td className="py-2.5 text-rose-600">{row.failed}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
                 </CardContent>
               </Card>
-            </div>
-          </TabsContent>
-
-          <TabsContent value="templates">
-
-            <Card className="overflow-hidden rounded-xl border bg-card text-card-foreground shadow">
-              <CardHeader>
-                <CardTitle>Template Performance</CardTitle>
-                <CardDescription>Response rates for different message templates</CardDescription>
-              </CardHeader>
-              <CardContent>
-                <div className="h-[300px] w-full">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <LineChart
-                      data={templatePerformanceData}
-                      margin={{
-                        top: 5,
-                        right: 30,
-                        left: 20,
-                        bottom: 5,
-                      }}
-                    >
-                      <CartesianGrid strokeDasharray="3 3" />
-                      <XAxis dataKey="name" />
-                      <YAxis />
-                      <Tooltip />
-                      <Legend />
-                      <Line type="monotone" dataKey="sent" stroke="#8884d8" />
-                      <Line type="monotone" dataKey="responses" stroke="#82ca9d" />
-                    </LineChart>
-                  </ResponsiveContainer>
-                </div>
-              </CardContent>
-            </Card>
-          </TabsContent>
+            </TabsContent>
           </Tabs>
-      </div>
+        </>
+      ) : null}
     </div>
-    
-  )
+  );
 }
-
-// Mock data for charts
-const COLORS = ["#0088FE", "#00C49F", "#FFBB28", "#FF8042", "#8884D8"]
-
-const messageTypeData = [
-  { name: "Text", value: 65 },
-  { name: "Template", value: 25 },
-  { name: "Image", value: 7 },
-  { name: "Document", value: 3 },
-]
-
-const responseTimeData = [
-  { name: "Mon", time: 15 },
-  { name: "Tue", time: 12 },
-  { name: "Wed", time: 18 },
-  { name: "Thu", time: 10 },
-  { name: "Fri", time: 8 },
-  { name: "Sat", time: 25 },
-  { name: "Sun", time: 30 },
-]
-
-const templatePerformanceData = [
-  { name: "Welcome", sent: 400, responses: 240 },
-  { name: "Order Confirm", sent: 300, responses: 280 },
-  { name: "Support", sent: 200, responses: 180 },
-  { name: "Feedback", sent: 278, responses: 90 },
-  { name: "Promo", sent: 189, responses: 40 },
-]
-
