@@ -1,36 +1,34 @@
 "use client";
 
-import { useState, useEffect, useRef, useMemo } from "react";
-import { useRouter } from "next/navigation";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Badge } from "@/components/ui/badge";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { type Socket } from "socket.io-client";
 import {
-  Search,
-  Filter,
-  MoreVertical,
-  Paperclip,
-  Send,
-  Smile,
-  ImageIcon,
-  Mic,
-  Loader2,
-  CheckCircle,
+  AlertCircle,
+  ArrowLeft,
   Check,
+  CheckCircle2,
+  FileText,
+  Info,
+  Loader2,
+  MessageSquare,
+  PanelRight,
   Plus,
-  Archive,
-  Trash2,
-  Bell,
-  BellOff,
-  UserPlus,
-  Tag,
+  RefreshCw,
+  Reply,
+  Search,
+  Send,
+  ShieldAlert,
+  Smile,
+  Users,
+  Wifi,
+  WifiOff,
+  X,
 } from "lucide-react";
-import { useAuth } from "@/contexts/AuthContext";
-import { useMessages } from "@/contexts/MessageContext";
-import { useTemplates } from "@/contexts/TemplateContext";
-import type { Contact, Message } from "@/lib/types";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
@@ -38,20 +36,9 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-  DialogTrigger,
 } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
-import { ScrollArea } from "@/components/ui/scroll-area";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import { useToast } from "@/hooks/use-toast";
 import {
   Select,
   SelectContent,
@@ -59,931 +46,1035 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import useGetContacts from "@/hooks/api/useGetContact";
-import useSendWhatsAppMessage from "../../hooks/api/useSendWhatsAppMessage "; // Adjust path as needed
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Textarea } from "@/components/ui/textarea";
+import EmojiPicker from "@/components/ui/emoji-picker";
+import { CustomerDetailsPane } from "@/components/inbox/CustomerDetailsPane";
+import { useAuth } from "@/contexts/AuthContext";
+import { useWorkspace } from "@/contexts/WorkspaceContext";
 import { useWhatsAppTemplates } from "@/hooks/api/getTemplate";
-import useMessageHistory from "../../hooks/api/getMessageHistory";
-import useUpdateUnread from "../../hooks/api/updateUnreadStatus";
-import useGetAllConversation from "../../hooks/api/getAllConversation";
-import { io, Socket } from "socket.io-client";
-import NewChatDialog from "../../components/newChat";
-import { Spinner } from "@/components/ui/spinner";
-import ConversationList from "@/components/ConversationList";
-import ChatWindow from "@/components/ChatArea";
-import axios from "axios";
-import usePostData from "@/hooks/api/usePostData";
+import useSendWhatsAppMessage from "@/hooks/api/useSendWhatsAppMessage ";
+import { apiFetch } from "@/lib/api";
+import { useToast } from "@/hooks/use-toast";
+import { createAuthenticatedSocket } from "@/lib/socket";
+import {
+  getMessageDeliveryInfo,
+  isMessagingWindowOpenFromMessages,
+} from "@/lib/whatsapp-accounts";
+import {
+  type InboxMessage,
+  type InboxNote,
+  type InboxThreadSummary,
+  type WorkspaceMemberItem,
+  deduplicateMessages,
+  fetchInboxThreadDetail,
+  fetchInboxThreads,
+  fetchWorkspaceMembersList,
+  markThreadRead,
+  retryInboxMessage,
+} from "@/lib/inbox-api";
 
-export default function ConversationsPage() {
-  const router = useRouter();
-  const { isAuthenticated: authLoading } = useAuth();
+function ConversationsInner() {
+  const searchParams = useSearchParams();
+  const initialPhoneParam = searchParams?.get("phone") || null;
+
+  const { user } = useAuth();
   const {
-    messages,
-    sendMessage,
-    getMessageHistory,
-    currentContact,
-    setCurrentContact,
-  } = useMessages();
-  const messageLoading = false;
-  const { templates } = useTemplates();
+    activeWorkspaceId,
+    workspaceEpoch,
+    whatsappAccounts,
+    selectedPhoneNumberId,
+    setSelectedPhoneNumberId,
+    canWrite,
+  } = useWorkspace();
   const { toast } = useToast();
 
-  const [contactMessages, setContactMessages] = useState<Message[]>([]);
-  const [bulkMessageOpen, setBulkMessageOpen] = useState(false);
-  const [bulkMessage, setBulkMessage] = useState("");
-  const [selectedContacts, setSelectedContacts] = useState<string[]>([]);
-  const [templateDialogOpen, setTemplateDialogOpen] = useState(false);
+  const userId = user?.id || null;
 
-  const [bulkMessageTab, setBulkMessageTab] = useState("text");
-  const [selectedBulkTemplate, setSelectedBulkTemplate] = useState("");
-
+  // Thread list state
+  const [threads, setThreads] = useState<InboxThreadSummary[]>([]);
+  const [threadsLoading, setThreadsLoading] = useState(true);
+  const [threadsError, setThreadsError] = useState<string | null>(null);
+  const [statusTab, setStatusTab] = useState("all");
+  const [assignmentFilter, setAssignmentFilter] = useState("all");
+  const [searchInput, setSearchInput] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
-  const [activeTab, setActiveTab] = useState("all");
-  const [filteredConversations, setFilteredConversations] = useState<any[]>([]);
-  const [newChatDialogOpen, setNewChatDialogOpen] = useState(false);
+  const [members, setMembers] = useState<WorkspaceMemberItem[]>([]);
+
+  // Active thread state
+  const [selectedPhone, setSelectedPhone] = useState<string | null>(initialPhoneParam);
+  const [mobileView, setMobileView] = useState<"list" | "chat">(
+    initialPhoneParam ? "chat" : "list"
+  );
+  const [detailsSheetOpen, setDetailsSheetOpen] = useState(false);
+  const [messages, setMessages] = useState<InboxMessage[]>([]);
+  const [messagesLoading, setMessagesLoading] = useState(false);
+  const [messagesError, setMessagesError] = useState<string | null>(null);
+  const [msgPage, setMsgPage] = useState(1);
+  const [hasMoreMessages, setHasMoreMessages] = useState(false);
+  const [activeContact, setActiveContact] = useState<
+    (InboxThreadSummary["contact"] & { notes?: string; phone?: string }) | null
+  >(null);
+  const [threadMeta, setThreadMeta] = useState<{
+    status: "open" | "resolved";
+    assignedTo: string | null;
+    internalNotes: InboxNote[];
+  }>({ status: "open", assignedTo: null, internalNotes: [] });
+
+  // Composer state
+  const [composerText, setComposerText] = useState("");
+  const [replyTo, setReplyTo] = useState<InboxMessage | null>(null);
+  const [showEmoji, setShowEmoji] = useState(false);
+  const [templateDialogOpen, setTemplateDialogOpen] = useState(false);
+  const [retryingId, setRetryingId] = useState<string | null>(null);
+
+  // New chat modal
+  const [newChatOpen, setNewChatOpen] = useState(false);
   const [newChatPhone, setNewChatPhone] = useState("");
-  const [newChatMessage, setNewChatMessage] = useState("");
-  const [contacts, setContact] = useState<{
-    contacts?: Array<{
-      _id: string;
-      phone: string;
-      name: string;
-      avatar?: string;
-      initials?: string;
-    }>;
-  } | null>(null);
-  const [conversation, setConversation] = useState([]);
-  const [webhookMessages, setWebhookMessages] = useState([]);
-  const [conversationHistory, setConversationHistory] = useState<any[]>([]);
-  const conversationRef = useRef<any[]>([]);
-  const [isMobile, setIsMobile] = useState(false);
-  const [mobileView, setMobileView] = useState<"conversations" | "chat">(
-    "conversations"
-  );
-  const [uniqueConversations, setUniqueConversations] = useState<any[]>([]);
-  const [selectedContact, setSelectedContact] = useState<any>(null);
-  const [message, setMessage] = useState<any[]>([]);
-  const [selectedPhone, setSelectedPhone] = useState<string | null>(null);
-  const [userId, setUserId] = useState<string | null>(null);
-  const [template, setTemplate] = useState<{ content?: string; message?: string } | null>(null);
-  const [imagesend, setImageSend] = useState("");
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const [isSendingTemplates, setIsSendingTemplates] = useState(false);
+  const [newChatName, setNewChatName] = useState("");
 
-  useEffect(() => {
-    try {
-      const userData = localStorage.getItem("user");
-      if (!userData) return;
-      const parsedUser = JSON.parse(userData);
-      const id = parsedUser?.id || parsedUser?.user?._id || null;
-      setUserId(id);
-    } catch {
-      // ignore invalid JSON
-    }
-  }, []);
-
-  const { data: getAllConversation } = useGetAllConversation(
-    userId,
-    Boolean(userId)
-  );
-
-  useEffect(() => {
-    setConversationHistory(getAllConversation?.conversations);
-  }, [getAllConversation?.conversations]);
-
-  const { data: messageHistory } = useMessageHistory(userId, selectedPhone);
-
-  useEffect(() => {
-    setMessage(messageHistory?.data || []);
-  }, [messageHistory]);
-
-  useEffect(() => {
-    const checkScreenSize = () => {
-      setIsMobile(window.innerWidth <= 768);
-    };
-
-    checkScreenSize();
-    window.addEventListener("resize", checkScreenSize);
-    return () => window.removeEventListener("resize", checkScreenSize);
-  }, []);
-
-  useEffect(() => {
-    if (getAllConversation?.conversations) {
-      setConversationHistory(getAllConversation.conversations);
-      conversationRef.current = getAllConversation.conversations;
-    }
-  }, [getAllConversation]);
+  // Socket status
+  const [socketConnected, setSocketConnected] = useState(false);
+  const socketRef = useRef<Socket | null>(null);
+  const selectedPhoneRef = useRef<string | null>(selectedPhone);
+  selectedPhoneRef.current = selectedPhone;
+  const messagesEndRef = useRef<HTMLDivElement>(null);
 
   const { data: whatsappTemplates } = useWhatsAppTemplates();
+  const { mutate: sendTextMutate, isPending: sendingText } = useSendWhatsAppMessage();
+  const [sendingTemplate, setSendingTemplate] = useState(false);
 
+  const approvedTemplates = useMemo(() => {
+    const raw = Array.isArray(whatsappTemplates?.data) ? whatsappTemplates.data : [];
+    return raw.filter(
+      (t: { status?: string }) =>
+        !t.status || t.status.toUpperCase() === "APPROVED"
+    );
+  }, [whatsappTemplates]);
+
+  // Debounce search
   useEffect(() => {
-    let result = Array.isArray(uniqueConversations) ? [...uniqueConversations] : [];
+    const t = setTimeout(() => setSearchQuery(searchInput), 250);
+    return () => clearTimeout(t);
+  }, [searchInput]);
 
-    if (activeTab === "unread") {
-      result = result.filter((c: any) => c.unread > 0 || c.unread === true);
-    } else if (activeTab === "archived") {
-      result = result.filter((c: any) => c.archived);
+  const loadThreads = useCallback(async () => {
+    if (!userId) {
+      setThreadsLoading(false);
+      return;
     }
-
-    if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase();
-      result = result.filter(
-        (c: any) =>
-          (c.name || "").toLowerCase().includes(q) ||
-          (c.phoneNumber || c.phone || "").toLowerCase().includes(q)
-      );
+    setThreadsLoading(true);
+    setThreadsError(null);
+    try {
+      const res = await fetchInboxThreads({
+        status: statusTab,
+        assignment: assignmentFilter === "unread" ? "all" : assignmentFilter,
+        unreadOnly: assignmentFilter === "unread",
+        search: searchQuery,
+      });
+      setThreads(Array.isArray(res.threads) ? res.threads : []);
+    } catch (err: unknown) {
+      setThreadsError(err instanceof Error ? err.message : "Failed to load conversations");
+    } finally {
+      setThreadsLoading(false);
     }
+  }, [userId, statusTab, assignmentFilter, searchQuery]);
 
-    setFilteredConversations(result);
-  }, [searchQuery, activeTab, uniqueConversations]);
-
-  const {
-    data: getContacts,
-    loading,
-    error,
-  } = useGetContacts(userId ? `/api/auth/getContacts/${userId}` : null);
-
-  useEffect(() => {
-    setContact(getContacts);
-  }, [getContacts]);
-
-  useEffect(() => {
-    if (contacts && (contacts as any).contacts && uniqueConversations.length === 0) {
-      setFilteredConversations((contacts as any).contacts);
-    }
-  }, [contacts, uniqueConversations.length]);
-
-  useEffect(() => {
-    const unique = conversationHistory
-      ? Array.from(
-          new Map(
-            conversationHistory.map((convo) => [convo.phoneNumber, convo])
-          ).values()
-        )
-      : [];
-
-    setUniqueConversations(unique);
-  }, [conversationHistory]);
-
-  const separatedTexts: Array<{ templateName: string; texts: string[] }> = Array.isArray(whatsappTemplates?.data)
-    ? whatsappTemplates.data.map((template: { name: string; components: Array<{ text?: string }> }) => {
-        return {
-          templateName: template.name,
-          texts: template.components
-            .filter((component) => Boolean(component.text))
-            .map((component) => component.text || ""),
-        };
-      })
-    : [];
-
-  // For showing Twilio Template
-
-  const mapTwilioToMetaFormat = (twilioTemplates: any) => {
-    if (!twilioTemplates?.templates?.length) {
-      return { data: [], paging: { cursors: { before: null, after: null } } };
-    }
-
-    return {
-      data: twilioTemplates.templates.map((template: any) => {
-        const { friendly_name, sid, language, types } = template;
-
-        const textBody =
-          types?.["twilio/text"]?.body ||
-          types?.["whatsapp/authentication"]?.body ||
-          "No body available";
-
-        return {
-          id: sid,
-          name: friendly_name,
-          previous_category: "UTILITY",
-          category: "UTILITY",
-          parameter_format: "POSITIONAL",
-          status: "APPROVED",
-          language: language || "en",
-          components: [
-            {
-              type: "HEADER",
-              format: "TEXT",
-              text: friendly_name,
-            },
-            {
-              type: "BODY",
-              text: textBody,
-            },
-            {
-              type: "FOOTER",
-              text: "Sent via Twilio",
-            },
-            {
-              type: "BUTTONS",
-              buttons: [
-                { type: "QUICK_REPLY", text: "Track Order" },
-                { type: "QUICK_REPLY", text: "Contact Support" },
-              ],
-            },
-          ],
-        };
-      }),
-      paging: {
-        cursors: {
-          before: "MAZDZD",
-          after: "MjQZD",
-        },
-      },
-    };
-  };
-  // const mapped = useMemo(() => {
-  //   return mapTwilioToMetaFormat(whatsappTemplates);
-  // }, [whatsappTemplates]);
-
-  // useEffect(() => {
-  //   setSeparatedTexts(mapped.data);
-  // }, [mapped]);
-
-  useEffect(
-    () => console.log("separatedTexts", separatedTexts),
-    [separatedTexts]
+  const loadThreadDetail = useCallback(
+    async (phone: string, pageNum = 1, appendOlder = false) => {
+      if (!userId || !phone) return;
+      if (!appendOlder) setMessagesLoading(true);
+      setMessagesError(null);
+      try {
+        const res = await fetchInboxThreadDetail(phone, pageNum, 50);
+        setActiveContact(res.contact || null);
+        setThreadMeta({
+          status: res.thread?.status || "open",
+          assignedTo: res.thread?.assignedTo ? String(res.thread.assignedTo) : null,
+          internalNotes: Array.isArray(res.thread?.internalNotes)
+            ? res.thread.internalNotes
+            : [],
+        });
+        setHasMoreMessages(Boolean(res.pagination?.hasMore));
+        setMsgPage(pageNum);
+        const incoming = Array.isArray(res.messages) ? res.messages : [];
+        setMessages((prev) =>
+          appendOlder
+            ? deduplicateMessages([...incoming, ...prev])
+            : deduplicateMessages(incoming)
+        );
+      } catch (err: unknown) {
+        setMessagesError(
+          err instanceof Error ? err.message : "Failed to load conversation messages"
+        );
+      } finally {
+        setMessagesLoading(false);
+      }
+    },
+    [userId]
   );
 
-  const { mutate, isPending: isPendingSendWhatsAppMessage } =
-    useSendWhatsAppMessage();
+  // Load threads & workspace members on workspace change
+  useEffect(() => {
+    void loadThreads();
+  }, [loadThreads, activeWorkspaceId, workspaceEpoch]);
 
-  const {
-    mutate: sendTemplateMutate,
-    isError,
-    isPending,
-    data,
-  } = usePostData(`/api/auth/send-template`);
+  useEffect(() => {
+    if (!activeWorkspaceId) return;
+    void fetchWorkspaceMembersList(activeWorkspaceId).then(setMembers);
+  }, [activeWorkspaceId, workspaceEpoch]);
 
-  const handleSendBulkMessage = async () => {
-    console.log("selectedBulkTemplate", selectedBulkTemplate);
-
-    setIsSendingTemplates(true);
-    if (
-      bulkMessageTab === "text" &&
-      (!bulkMessage.trim() || selectedContacts.length === 0)
-    ) {
-      toast({
-        title: "Error",
-        description: "Please enter a message and select at least one contact",
-        variant: "destructive",
-      });
-      return;
-    }
-
-    if (
-      bulkMessageTab === "template" &&
-      (!selectedBulkTemplate || selectedContacts.length === 0)
-    ) {
-      toast({
-        title: "Error",
-        description: "Please select a template and at least one contact",
-        variant: "destructive",
-      });
-      return;
-    }
-
-    try {
-      const contactsToSend = (contacts?.contacts || [])
-        .filter((contact) => selectedContacts.includes(contact.phone))
-        .map((contact) => ({
-          phoneNumber: contact.phone,
-          name: contact.name,
-        }));
-
-      if (bulkMessageTab === "text") {
-        let messageToSend = bulkMessage;
-
-        console.log("contactsToSend", contactsToSend);
-        console.log("messageToSend", messageToSend);
-
-        mutate({
-          userId: userId || "",
-          contacts: contactsToSend,
-          message: messageToSend,
-        });
-        toast({
-          title: "Message sent to selected user.",
-          description: `Template sent to ${selectedContacts.length} contacts`,
-        });
-        setBulkMessageOpen(false);
-      } else {
-        const template = separatedTexts.find(
-          (t) => t.templateName === selectedBulkTemplate
-        );
-
-        // const template = "hello_world"
-
-        // if (!template) return;
-        console.log("selectedBulkTemplate", selectedBulkTemplate);
-        for (const contact of contactsToSend) {
-          let contactArray = [contact.phoneNumber];
-          sendTemplateMutate(
-            {
-              userId,
-              // to: contact.phoneNumber,
-              numbers: contactArray,
-              templateName: selectedBulkTemplate,
-              // languageCode: "en_US",
-            },
-            {
-              onSuccess: () => {
-                toast({
-                  title: "Bulk Template Sent",
-                  description: `Template sent to ${selectedContacts.length} contacts`,
-                });
-              },
-              onError: () => {
-                toast({
-                  title: "Error",
-                  description: "Failed to send bulk message",
-                  variant: "destructive",
-                });
-              },
-            }
-          );
-        }
-        setBulkMessage("");
-        setSelectedBulkTemplate("");
-        setSelectedContacts([]);
-        setBulkMessageOpen(false);
+  useEffect(() => {
+    if (selectedPhone) {
+      void loadThreadDetail(selectedPhone, 1, false);
+      if (canWrite) {
+        void markThreadRead(selectedPhone)
+          .then(() =>
+            setThreads((prev) =>
+              prev.map((t) =>
+                t.phoneNumber === selectedPhone
+                  ? { ...t, unread: false, unreadCount: 0 }
+                  : t
+              )
+            )
+          )
+          .catch(() => {});
       }
-    } catch (error) {
-      console.error("Mutation failed", error);
+    } else {
+      setMessages([]);
+      setActiveContact(null);
+    }
+  }, [selectedPhone, activeWorkspaceId, workspaceEpoch, canWrite, loadThreadDetail]);
+
+  useEffect(() => {
+    if (msgPage === 1) {
+      messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    }
+  }, [messages, msgPage]);
+
+  // Workspace-scoped Socket.IO with deduplication, status updates, and reconnect sync
+  useEffect(() => {
+    if (!userId) return;
+    const socket = createAuthenticatedSocket(userId, {
+      workspaceId: activeWorkspaceId,
+      onSessionExpired: () => {
+        if (typeof window !== "undefined") {
+          window.location.assign("/login?error=expired_session");
+        }
+      },
+    });
+    socketRef.current = socket;
+
+    socket.on("connect", () => {
+      setSocketConnected(true);
+      void loadThreads();
+      if (selectedPhoneRef.current) {
+        void loadThreadDetail(selectedPhoneRef.current, 1, false);
+      }
+    });
+
+    socket.on("disconnect", () => {
+      setSocketConnected(false);
+    });
+
+    socket.on("newMessage", (msg: InboxMessage) => {
+      void loadThreads();
+      if (selectedPhoneRef.current && msg.phoneNumber === selectedPhoneRef.current) {
+        setMessages((prev) => deduplicateMessages([...prev, msg]));
+      }
+    });
+
+    socket.on(
+      "messageStatus",
+      (evt: { messageId?: string; status?: string; errorMessage?: string }) => {
+        if (!evt?.messageId) return;
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.messageId === evt.messageId || m._id === evt.messageId
+              ? {
+                  ...m,
+                  deliveryStatus: evt.status || m.deliveryStatus,
+                  ...(evt.errorMessage ? { errorMessage: evt.errorMessage } : {}),
+                }
+              : m
+          )
+        );
+      }
+    );
+
+    socket.on(
+      "threadUpdated",
+      (evt: {
+        phoneNumber?: string;
+        thread?: {
+          status?: "open" | "resolved";
+          assignedTo?: string | null;
+          internalNotes?: InboxNote[];
+        };
+      }) => {
+        void loadThreads();
+        if (evt?.phoneNumber && evt.phoneNumber === selectedPhoneRef.current && evt.thread) {
+          setThreadMeta({
+            status: evt.thread.status || "open",
+            assignedTo: evt.thread.assignedTo ? String(evt.thread.assignedTo) : null,
+            internalNotes: Array.isArray(evt.thread.internalNotes)
+              ? evt.thread.internalNotes
+              : [],
+          });
+        }
+      }
+    );
+
+    return () => {
+      socket.disconnect();
+      socketRef.current = null;
+      setSocketConnected(false);
+    };
+  }, [userId, activeWorkspaceId, loadThreads, loadThreadDetail]);
+
+  const isWindowOpen = useMemo(
+    () => isMessagingWindowOpenFromMessages(messages),
+    [messages]
+  );
+  const isOptedOut = activeContact?.whatsappOptIn?.status === "opted_out";
+
+  const handleSendText = (e?: React.FormEvent) => {
+    e?.preventDefault();
+    const text = composerText.trim();
+    if (!selectedPhone || !text || !canWrite || sendingText || isOptedOut || !isWindowOpen) {
+      return;
+    }
+
+    const clientMessageId = `cid-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const optimistic: InboxMessage = {
+      clientMessageId,
+      phoneNumber: selectedPhone,
+      message: text,
+      messageType: "text",
+      direction: "outbound",
+      deliveryStatus: "sent",
+      replyToMessageId: replyTo?.messageId || undefined,
+      timestamp: new Date().toISOString(),
+    };
+
+    setMessages((prev) => deduplicateMessages([...prev, optimistic]));
+    setComposerText("");
+    const currentReply = replyTo;
+    setReplyTo(null);
+
+    sendTextMutate(
+      {
+        userId: userId || "",
+        contacts: [{ phoneNumber: selectedPhone, name: activeContact?.name || selectedPhone }],
+        message: text,
+        ...(selectedPhoneNumberId ? { phoneNumberId: selectedPhoneNumberId } : {}),
+        ...(currentReply?.messageId ? { replyToMessageId: currentReply.messageId } : {}),
+        clientMessageId,
+      } as never,
+      {
+        onSuccess: () => {
+          void loadThreads();
+        },
+        onError: (err: unknown) => {
+          const msg = err instanceof Error ? err.message : "Failed to send message";
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.clientMessageId === clientMessageId
+                ? { ...m, deliveryStatus: "failed", errorMessage: msg }
+                : m
+            )
+          );
+          toast({ title: "Send failed", description: msg, variant: "destructive" });
+        },
+      }
+    );
+  };
+
+  const handleSendTemplate = async (tpl: {
+    name: string;
+    language?: string;
+    components?: Array<{ type?: string; text?: string }>;
+  }) => {
+    if (!selectedPhone || !canWrite || isOptedOut || sendingTemplate) return;
+    setSendingTemplate(true);
+    try {
+      await apiFetch("/api/auth/send-template", {
+        method: "POST",
+        body: JSON.stringify({
+          userId: userId || "",
+          numbers: [selectedPhone],
+          templateName: tpl.name,
+          languageCode: tpl.language || "en_US",
+          ...(selectedPhoneNumberId ? { phoneNumberId: selectedPhoneNumberId } : {}),
+        }),
+      });
+      setTemplateDialogOpen(false);
+      toast({ title: "Template sent", description: `Sent "${tpl.name}".` });
+      await loadThreadDetail(selectedPhone, 1, false);
+      await loadThreads();
+    } catch (err: unknown) {
       toast({
-        title: "Error",
-        description: "Failed to send bulk message",
+        title: "Template send failed",
+        description: err instanceof Error ? err.message : "Could not send template",
         variant: "destructive",
       });
     } finally {
-      setIsSendingTemplates(false);
+      setSendingTemplate(false);
     }
   };
 
-  const handleSendTemplate = async (templateId: string) => {
-    if (!selectedContact) return;
-
-    const template = templates.find((t) => t.id === templateId);
-    if (template) {
-      setTemplate(template);
-    }
-    if (!template) return;
-
+  const handleRetryMessage = async (msg: InboxMessage) => {
+    if (!msg._id || retryingId || !canWrite) return;
+    setRetryingId(msg._id);
     try {
-      const simplifiedContacts = [
-        {
-          phoneNumber: selectedContact?.phoneNumber || selectedContact?.phone || "",
-          name: selectedContact?.name || "",
-        },
-      ];
-
-      const rawContent =
-        "content" in template && typeof template.content === "string"
-          ? template.content
-          : template.message || "";
-      let cleanedMessage = rawContent.replace(/\\\"/g, "");
-
-      mutate({
-        userId: userId || "",
-        contacts: simplifiedContacts,
-        message: cleanedMessage,
-      });
-      setTemplateDialogOpen(false);
-
-      toast({
-        title: "Template Sent",
-        description: `Template "${template.name}" sent successfully`,
-      });
-    } catch (error) {
-      console.error("Template send error:", error);
-      toast({
-        title: "Error",
-        description: "Failed to send template",
-        variant: "destructive",
-      });
-    }
-  };
-
-  const toggleContactSelection = (phone: string) => {
-    setSelectedContacts((prev) =>
-      prev.includes(phone) ? prev.filter((p) => p !== phone) : [...prev, phone]
-    );
-  };
-
-  const handleStartNewChat = async () => {
-    if (!newChatPhone) {
-      toast({
-        title: "Error",
-        description: "Phone number is required",
-        variant: "destructive",
-      });
-      return;
-    }
-
-    try {
-      const existingContact = (uniqueConversations || []).find(
-        (c: any) => (c.phoneNumber || c.phone) === newChatPhone
+      const res = await retryInboxMessage(msg._id);
+      setMessages((prev) =>
+        deduplicateMessages([
+          ...prev.filter((m) => m._id !== msg._id),
+          res.message,
+        ])
       );
-
-      if (existingContact) {
-        setSelectedContact(existingContact);
-        setSelectedPhone(existingContact.phoneNumber || existingContact.phone || null);
-      } else {
-        const newContact: any = {
-          id: Date.now(),
-          name: `New Contact (${newChatPhone})`,
-          initials: "NC",
-          avatar: "/placeholder.svg?height=40&width=40",
-          lastMessage: newChatMessage || "",
-          time: "Just now",
-          unread: 0,
-          phone: newChatPhone,
-          phoneNumber: newChatPhone,
-          email: "",
-          tags: ["New"],
-          status: "Active",
-          archived: false,
-        };
-
-        setConversationHistory((prev) => [newContact, ...(prev || [])]);
-        setSelectedContact(newContact);
-        setSelectedPhone(newChatPhone);
-
-        if (newChatMessage) {
-          await sendMessage(newChatPhone, newChatMessage);
-        }
-      }
-
-      setNewChatDialogOpen(false);
-      setNewChatPhone("");
-      setNewChatMessage("");
-
+      toast({ title: "Message retried" });
+      void loadThreads();
+    } catch (err: unknown) {
       toast({
-        title: "Chat Started",
-        description: "New conversation has been started",
-      });
-    } catch (error) {
-      toast({
-        title: "Error",
-        description: "Failed to start new chat",
+        title: "Retry failed",
+        description: err instanceof Error ? err.message : "Could not retry message",
         variant: "destructive",
       });
+    } finally {
+      setRetryingId(null);
     }
   };
 
-  const handleButtonClick = () => {
-    fileInputRef.current?.click();
+  const handleStartNewChat = (e: React.FormEvent) => {
+    e.preventDefault();
+    const phone = newChatPhone.trim();
+    if (!phone) return;
+    setSelectedPhone(phone);
+    setMobileView("chat");
+    setNewChatOpen(false);
+    setNewChatPhone("");
+    setNewChatName("");
   };
 
-  const handleFileChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    if (!file) return;
-
-    const formData = new FormData();
-    formData.append("file", file);
-    formData.append("upload_preset", "preset");
-
-    try {
-      const response = await axios.post(
-        "https://api.cloudinary.com/v1_1/di3jsead7/image/upload",
-        formData
-      );
-      const imageUrl = response.data.secure_url;
-      console.log("Uploaded Image URL:", imageUrl);
-      setImageSend(imageUrl);
-    } catch (error) {
-      console.error("Upload error:", error);
-    }
-  };
-
-  const handleDeleteConversation = (contact: any) => {
-    const phone = contact.phoneNumber || contact.phone;
-    setConversationHistory((prev) =>
-      (prev || []).filter((c) => (c.phoneNumber || c.phone) !== phone)
-    );
-
-    toast({
-      title: "Conversation Deleted",
-      description: `Conversation with ${contact.name} has been deleted`,
-    });
-
-    if (
-      selectedContact &&
-      ((selectedContact as any).phoneNumber || selectedContact.phone) === phone
-    ) {
-      setSelectedContact(null);
-    }
-  };
-
-  const handleMuteConversation = (contact: any) => {
-    const phone = contact.phoneNumber || contact.phone;
-    let nextMuted = false;
-    setConversationHistory((prev) =>
-      (prev || []).map((c) => {
-        if ((c.phoneNumber || c.phone) === phone) {
-          nextMuted = !c.muted;
-          return { ...c, muted: nextMuted };
-        }
-        return c;
-      })
-    );
-
-    toast({
-      title: nextMuted ? "Conversation Muted" : "Conversation Unmuted",
-      description: `Notifications for ${contact.name} have been ${
-        nextMuted ? "muted" : "unmuted"
-      }`,
-    });
-  };
+  const selectedThread = threads.find((t) => t.phoneNumber === selectedPhone) || null;
+  const threadTitle = activeContact?.name || selectedThread?.name || selectedPhone || "";
 
   return (
-    <div className="flex h-[calc(100vh-3.5rem)] flex-col md:flex-row">
-      {/* Conversations Panel (Left Sidebar) */}
-      <div className="w-full md:w-80 lg:w-96 border-r">
-        <div className="flex h-14 items-center justify-between border-b px-4 mt-1">
-          <h2 className="font-semibold m-8 md:m-0">Conversations</h2>
+    <div className="flex h-[calc(100vh-3.5rem)] md:h-screen w-full overflow-hidden bg-background">
+      {/* Pane 1: Conversation List */}
+      <aside
+        className={`${
+          mobileView === "list" ? "flex" : "hidden"
+        } md:flex w-full md:w-[320px] shrink-0 flex-col border-r bg-background`}
+      >
+        <div className="p-4 border-b space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <h1 className="text-lg font-bold tracking-tight">Team Inbox</h1>
+              <Badge
+                variant="outline"
+                className={`text-[10px] gap-1 ${
+                  socketConnected
+                    ? "border-emerald-300 text-emerald-700"
+                    : "border-amber-300 text-amber-700"
+                }`}
+              >
+                {socketConnected ? (
+                  <>
+                    <Wifi className="h-3 w-3" /> Live
+                  </>
+                ) : (
+                  <>
+                    <WifiOff className="h-3 w-3" /> Syncing
+                  </>
+                )}
+              </Badge>
+            </div>
+            {canWrite && (
+              <Button
+                size="sm"
+                onClick={() => setNewChatOpen(true)}
+                className="h-8 bg-[#00875A] hover:bg-[#064E3B]"
+              >
+                <Plus className="mr-1 h-3.5 w-3.5" /> New
+              </Button>
+            )}
+          </div>
+
+          <div className="relative">
+            <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+            <Input
+              type="search"
+              placeholder="Search name, phone, message..."
+              className="pl-8 h-9 text-sm"
+              value={searchInput}
+              onChange={(e) => setSearchInput(e.target.value)}
+            />
+          </div>
+
           <div className="flex items-center gap-2">
-            {/* Bulk Message Dialog */}
-            <Dialog open={bulkMessageOpen} onOpenChange={setBulkMessageOpen}>
-              <DialogTrigger asChild>
-                <Button variant="outline" size="sm">
-                  Send Message
-                </Button>
-              </DialogTrigger>
-              <DialogContent className="sm:max-w-[425px]">
-                <DialogHeader>
-                  <DialogTitle>Send Message</DialogTitle>
-                  <DialogDescription>
-                    Send a message to multiple contacts at once.
-                  </DialogDescription>
-                </DialogHeader>
+            <Tabs value={statusTab} onValueChange={setStatusTab} className="flex-1">
+              <TabsList className="w-full h-8">
+                <TabsTrigger value="all" className="flex-1 text-xs h-7">All</TabsTrigger>
+                <TabsTrigger value="open" className="flex-1 text-xs h-7">Open</TabsTrigger>
+                <TabsTrigger value="resolved" className="flex-1 text-xs h-7">Resolved</TabsTrigger>
+              </TabsList>
+            </Tabs>
+            <Select value={assignmentFilter} onValueChange={setAssignmentFilter}>
+              <SelectTrigger className="w-[110px] h-8 text-xs">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Everyone</SelectItem>
+                <SelectItem value="mine">Assigned to me</SelectItem>
+                <SelectItem value="unassigned">Unassigned</SelectItem>
+                <SelectItem value="unread">Unread only</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+        </div>
 
-                <Tabs value={bulkMessageTab} onValueChange={setBulkMessageTab}>
-                  <TabsList className="grid w-full grid-cols-2">
-                    <TabsTrigger value="text">Text Message</TabsTrigger>
-                    <TabsTrigger value="template">Template</TabsTrigger>
-                  </TabsList>
-
-                  <TabsContent value="text" className="mt-4">
-                    <div className="grid gap-4 py-4">
-                      <Label htmlFor="bulk-message">Message</Label>
-                      <Textarea
-                        id="bulk-message"
-                        placeholder="Type your message here..."
-                        value={bulkMessage}
-                        onChange={(e) => setBulkMessage(e.target.value)}
-                      />
+        <div className="flex-1 overflow-y-auto p-2 space-y-1">
+          {threadsLoading ? (
+            Array.from({ length: 6 }).map((_, i) => (
+              <div key={i} className="h-16 rounded-lg bg-muted animate-pulse" />
+            ))
+          ) : threadsError ? (
+            <div className="p-4 text-center space-y-2">
+              <p className="text-xs text-destructive">{threadsError}</p>
+              <Button size="sm" variant="outline" onClick={() => void loadThreads()}>
+                <RefreshCw className="mr-1.5 h-3.5 w-3.5" /> Retry
+              </Button>
+            </div>
+          ) : threads.length === 0 ? (
+            <div className="flex flex-col items-center justify-center py-12 px-4 text-center space-y-2">
+              <MessageSquare className="h-8 w-8 text-muted-foreground" />
+              <p className="text-sm font-medium">No conversations found</p>
+              <p className="text-xs text-muted-foreground">
+                Incoming customer messages and outbound templates appear here.
+              </p>
+            </div>
+          ) : (
+            threads.map((t) => {
+              const isSelected = selectedPhone === t.phoneNumber;
+              return (
+                <button
+                  key={t.phoneNumber}
+                  type="button"
+                  onClick={() => {
+                    setSelectedPhone(t.phoneNumber);
+                    setMobileView("chat");
+                  }}
+                  className={`w-full text-left flex items-start gap-3 rounded-xl p-3 transition-colors ${
+                    isSelected
+                      ? "bg-[#00875A]/10 border border-[#00875A]/20"
+                      : "hover:bg-muted/60"
+                  }`}
+                >
+                  <Avatar className="h-9 w-9 shrink-0">
+                    <AvatarFallback className="bg-[#00875A]/10 text-[#00875A] text-xs font-semibold">
+                      {t.name.slice(0, 2).toUpperCase()}
+                    </AvatarFallback>
+                  </Avatar>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-sm font-semibold truncate">{t.name}</span>
+                      <span className="text-[10px] text-muted-foreground shrink-0">
+                        {new Date(t.lastTimestamp).toLocaleTimeString([], {
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        })}
+                      </span>
                     </div>
-                  </TabsContent>
+                    <p className="text-xs text-muted-foreground truncate mt-0.5">
+                      {t.lastMessage || "No messages"}
+                    </p>
+                    <div className="flex items-center gap-1.5 mt-1.5">
+                      {t.status === "resolved" && (
+                        <Badge variant="secondary" className="text-[10px] h-4 px-1.5">
+                          Resolved
+                        </Badge>
+                      )}
+                      {t.assignedTo && (
+                        <Badge variant="outline" className="text-[10px] h-4 px-1.5">
+                          <Users className="mr-0.5 h-2.5 w-2.5" /> Assigned
+                        </Badge>
+                      )}
+                      {t.unreadCount > 0 && (
+                        <Badge className="ml-auto bg-[#00875A] text-[10px] h-4 px-1.5">
+                          {t.unreadCount}
+                        </Badge>
+                      )}
+                    </div>
+                  </div>
+                </button>
+              );
+            })
+          )}
+        </div>
+      </aside>
 
-                  <TabsContent value="template" className="mt-4">
-                    <div className="grid gap-4 py-4">
-                      <Label htmlFor="template-select">Select Template</Label>
-                      <Select
-                        value={selectedBulkTemplate}
-                        onValueChange={setSelectedBulkTemplate}
+      {/* Pane 2: Active Message Thread */}
+      <section
+        className={`${
+          mobileView === "chat" ? "flex" : "hidden"
+        } md:flex flex-1 flex-col min-w-0 bg-[#F8FAFC]`}
+      >
+        {selectedPhone ? (
+          <>
+            {/* Thread Header */}
+            <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b bg-background px-4">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="md:hidden shrink-0"
+                  aria-label="Back to conversations"
+                  onClick={() => setMobileView("list")}
+                >
+                  <ArrowLeft className="h-4 w-4" />
+                </Button>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <h2 className="text-sm font-semibold truncate">{threadTitle}</h2>
+                    <Badge
+                      variant={threadMeta.status === "resolved" ? "secondary" : "outline"}
+                      className="text-[10px] capitalize"
+                    >
+                      {threadMeta.status}
+                    </Badge>
+                  </div>
+                  <p className="text-xs text-muted-foreground truncate">{selectedPhone}</p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2">
+                {whatsappAccounts.length > 0 && (
+                  <Select
+                    value={selectedPhoneNumberId || whatsappAccounts[0].phoneNumberId}
+                    onValueChange={setSelectedPhoneNumberId}
+                  >
+                    <SelectTrigger className="hidden sm:flex h-8 w-[190px] text-xs">
+                      <SelectValue placeholder="Sender number" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {whatsappAccounts.map((acc) => (
+                        <SelectItem key={acc.phoneNumberId} value={acc.phoneNumberId}>
+                          {acc.displayPhoneNumber || acc.phoneNumberId}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )}
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="xl:hidden h-8"
+                  onClick={() => setDetailsSheetOpen(true)}
+                >
+                  <PanelRight className="mr-1 h-3.5 w-3.5" /> Details
+                </Button>
+              </div>
+            </header>
+
+            {/* Messages Thread */}
+            <div className="flex-1 overflow-y-auto p-4 space-y-3">
+              {hasMoreMessages && (
+                <div className="flex justify-center">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => void loadThreadDetail(selectedPhone, msgPage + 1, true)}
+                  >
+                    Load older messages
+                  </Button>
+                </div>
+              )}
+
+              {messagesLoading ? (
+                <div className="flex items-center justify-center py-12">
+                  <Loader2 className="h-6 w-6 animate-spin text-[#00875A]" />
+                </div>
+              ) : messagesError ? (
+                <div className="flex flex-col items-center justify-center py-12 gap-2">
+                  <p className="text-sm text-destructive">{messagesError}</p>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => void loadThreadDetail(selectedPhone, 1, false)}
+                  >
+                    <RefreshCw className="mr-1.5 h-3.5 w-3.5" /> Retry
+                  </Button>
+                </div>
+              ) : messages.length === 0 ? (
+                <div className="flex flex-col items-center justify-center py-16 text-center space-y-2">
+                  <MessageSquare className="h-8 w-8 text-muted-foreground" />
+                  <p className="text-sm font-medium">No messages in this thread yet</p>
+                  <p className="text-xs text-muted-foreground">
+                    Send an approved WhatsApp template to initiate the conversation.
+                  </p>
+                </div>
+              ) : (
+                messages.map((m, idx) => {
+                  const isOut = m.direction === "outbound";
+                  const delivery = getMessageDeliveryInfo(m);
+                  return (
+                    <div
+                      key={m._id || m.clientMessageId || `${m.timestamp}-${idx}`}
+                      className={`flex flex-col ${isOut ? "items-end" : "items-start"}`}
+                    >
+                      <div
+                        className={`group relative max-w-[80%] sm:max-w-[70%] rounded-2xl px-3.5 py-2.5 text-sm shadow-xs ${
+                          isOut
+                            ? "bg-[#00875A] text-white rounded-br-sm"
+                            : "bg-white border text-[#0F172A] rounded-bl-sm"
+                        }`}
                       >
-                        <SelectTrigger>
-                          <SelectValue placeholder="Choose a template" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {separatedTexts?.map((template) => (
-                            <SelectItem
-                              key={template.templateName}
-                              value={template.templateName}
+                        {m.replyToMessageId && (
+                          <div
+                            className={`mb-1.5 rounded px-2 py-1 text-[11px] border-l-2 ${
+                              isOut
+                                ? "bg-white/10 border-white/60 text-white/90"
+                                : "bg-muted border-[#00875A] text-muted-foreground"
+                            }`}
+                          >
+                            Replying to message
+                          </div>
+                        )}
+                        <p className="whitespace-pre-wrap break-words">{m.message}</p>
+                        <div
+                          className={`mt-1 flex items-center justify-end gap-1.5 text-[10px] ${
+                            isOut ? "text-emerald-100" : "text-muted-foreground"
+                          }`}
+                        >
+                          <span>
+                            {new Date(m.timestamp).toLocaleTimeString([], {
+                              hour: "2-digit",
+                              minute: "2-digit",
+                            })}
+                          </span>
+                          {isOut && (
+                            <span
+                              className={`inline-flex items-center gap-0.5 capitalize ${
+                                delivery.isFailed
+                                  ? "text-rose-200 font-semibold"
+                                  : ""
+                              }`}
                             >
-                              {template.templateName}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-
-                      {selectedBulkTemplate && (
-                        <div className="mt-2 rounded-md border p-3 text-sm space-y-1">
-                          {separatedTexts
-                            .find(
-                              (t) => t.templateName === selectedBulkTemplate
-                            )
-                            ?.texts.map((text, index) => (
-                              <div key={index}>{text}</div>
-                            ))}
-
-                          {/* {separatedTexts
-                            ?.find(
-                              (t) => t.name === selectedBulkTemplate.name
-                            )
-                            ?.components?.find((c)=>c.type === "BODY").text}  */}
+                              {delivery.isRead || delivery.isDelivered ? (
+                                <CheckCircle2 className="h-3 w-3" />
+                              ) : delivery.isFailed ? (
+                                <AlertCircle className="h-3 w-3" />
+                              ) : (
+                                <Check className="h-3 w-3" />
+                              )}
+                              {delivery.status}
+                            </span>
+                          )}
+                          {m.messageId && (
+                            <button
+                              type="button"
+                              aria-label="Reply to message"
+                              onClick={() => setReplyTo(m)}
+                              className="opacity-0 group-hover:opacity-100 transition-opacity ml-1"
+                            >
+                              <Reply className="h-3 w-3" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                      {isOut && m.deliveryStatus === "failed" && m._id && canWrite && (
+                        <div className="mt-1 flex items-center gap-2 text-xs text-rose-700">
+                          <span>{m.errorMessage || "Delivery failed"}</span>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-6 text-[11px] px-2"
+                            disabled={retryingId === m._id}
+                            onClick={() => void handleRetryMessage(m)}
+                          >
+                            {retryingId === m._id ? (
+                              <Loader2 className="mr-1 h-3 w-3 animate-spin" />
+                            ) : (
+                              <RefreshCw className="mr-1 h-3 w-3" />
+                            )}
+                            Retry
+                          </Button>
                         </div>
                       )}
                     </div>
-
-                    {/* <button className="w-full px-4 py-2 rounded hover:bg-green-600 hover:text-white transition bg-white-700 text-green-600 border border-green-600" onClick={handleButtonClick}>
-                Select Image File
-              </button>
-              <input
-              type="file"
-              accept="image/*"
-              ref={fileInputRef}
-              className="hidden"
-              onChange={handleFileChange}
-              /> */}
-                  </TabsContent>
-                </Tabs>
-
-                <div className="grid gap-4 py-4">
-                  <Label>
-                    Select Contacts ({selectedContacts.length} selected)
-                  </Label>
-                  <ScrollArea className="h-[200px] rounded-md border p-2">
-                    {contacts?.contacts && contacts.contacts.length > 0 ? (
-                      contacts.contacts.map((contact) => (
-                        <div
-                          key={contact._id}
-                          className="flex items-center gap-2 py-2"
-                        >
-                          <input
-                            type="checkbox"
-                            id={`contact-${contact._id}`}
-                            checked={selectedContacts.includes(contact.phone)}
-                            onChange={() =>
-                              toggleContactSelection(contact.phone)
-                            }
-                            className="h-4 w-4 rounded border-gray-300"
-                          />
-                          <Label
-                            htmlFor={`contact-${contact._id}`}
-                            className="flex items-center gap-2 cursor-pointer"
-                          >
-                            <Avatar className="h-6 w-6">
-                              <AvatarImage src={contact.avatar} />
-                              <AvatarFallback>
-                                {contact.initials}
-                              </AvatarFallback>
-                            </Avatar>
-                            <span>{contact.name}</span>
-                          </Label>
-                        </div>
-                      ))
-                    ) : (
-                      <p>No contacts found</p>
-                    )}
-                  </ScrollArea>
-                </div>
-
-                <DialogFooter>
-                  <Button
-                    variant="outline"
-                    onClick={() => setBulkMessageOpen(false)}
-                  >
-                    Cancel
-                  </Button>
-                  <Button
-                    onClick={handleSendBulkMessage}
-                    disabled={
-                      selectedContacts.length === 0 ||
-                      isPending ||
-                      isSendingTemplates ||
-                      isPendingSendWhatsAppMessage
-                    }
-                  >
-                    {isPending ||
-                    isSendingTemplates ||
-                    isPendingSendWhatsAppMessage ? (
-                      <svg
-                        className="animate-spin h-5 w-5 text-white"
-                        xmlns="http://www.w3.org/2000/svg"
-                        fill="none"
-                        viewBox="0 0 24 24"
-                      >
-                        <circle
-                          className="opacity-25"
-                          cx="12"
-                          cy="12"
-                          r="10"
-                          stroke="currentColor"
-                          strokeWidth="4"
-                        ></circle>
-                        <path
-                          className="opacity-75"
-                          fill="currentColor"
-                          d="M4 12a8 8 0 018-8v8z"
-                        ></path>
-                      </svg>
-                    ) : (
-                      `Send to ${selectedContacts.length} contacts`
-                    )}
-                  </Button>
-                </DialogFooter>
-              </DialogContent>
-            </Dialog>
-
-            <Button variant="ghost" size="icon">
-              <Filter className="h-4 w-4" />
-            </Button>
-          </div>
-        </div>
-
-        {/* Conditional Rendering: Mobile or Desktop Conversation List */}
-        {isMobile ? (
-          mobileView === "conversations" && (
-            <div className="w-full">
-              <ConversationList
-                isMobile={isMobile}
-                setMobileView={setMobileView}
-                searchQuery={searchQuery}
-                setSelectedPhone={setSelectedPhone}
-                setMessages={setMessage}
-                setSearchQuery={setSearchQuery}
-                activeTab={activeTab}
-                setActiveTab={setActiveTab}
-                loading={loading}
-                uniqueConversations={uniqueConversations}
-                selectedContact={selectedContact}
-                setSelectedContact={setSelectedContact}
-                selectedContacts={selectedContacts}
-                bulkMessageOpen={bulkMessageOpen}
-                toggleContactSelection={toggleContactSelection}
-                handleDeleteConversation={handleDeleteConversation}
-                handleMuteConversation={handleMuteConversation}
-                setNewChatDialogOpen={setNewChatDialogOpen}
-                conversationHistory={[]}
-                handleContactSelect={() => {}}
-                handleArchiveConversation={() => {}}
-              />
+                  );
+                })
+              )}
+              <div ref={messagesEndRef} />
             </div>
-          )
-        ) : (
-          <ConversationList
-            searchQuery={searchQuery}
-            setSelectedPhone={setSelectedPhone}
-            setMessages={setMessage}
-            setSearchQuery={setSearchQuery}
-            activeTab={activeTab}
-            setActiveTab={setActiveTab}
-            loading={loading}
-            uniqueConversations={uniqueConversations}
-            selectedContact={selectedContact}
-            setSelectedContact={setSelectedContact}
-            selectedContacts={selectedContacts}
-            bulkMessageOpen={bulkMessageOpen}
-            toggleContactSelection={toggleContactSelection}
-            handleDeleteConversation={handleDeleteConversation}
-            handleMuteConversation={handleMuteConversation}
-            setNewChatDialogOpen={setNewChatDialogOpen}
-            conversationHistory={[]}
-            handleContactSelect={() => {}}
-            handleArchiveConversation={() => {}}
-          />
-        )}
-      </div>
 
-      {/* Chat Panel (Right Side) */}
-      {isMobile ? (
-        mobileView === "chat" && (
-          <div className="w-full">
-            <ChatWindow
-              isMobile={isMobile}
-              setMobileView={setMobileView}
-              selectedContact={selectedContact}
-              selectedPhone={selectedPhone}
-              message={message}
-              setMessage={setMessage}
-              messageLoading={messageLoading}
-              handleMuteConversation={handleMuteConversation}
-              handleDeleteConversation={handleDeleteConversation}
-              templates={templates}
-              template={template}
-              handleSendTemplate={handleSendTemplate}
-              templateDialogOpen={templateDialogOpen}
-              setTemplateDialogOpen={setTemplateDialogOpen}
-              setNewChatDialogOpen={setNewChatDialogOpen}
-            />
+            {/* Policy & Window Banners */}
+            <div className="bg-background border-t">
+              {isOptedOut ? (
+                <div className="flex items-center gap-2 bg-rose-50 px-4 py-2 text-xs text-rose-800 border-b border-rose-200">
+                  <ShieldAlert className="h-4 w-4 shrink-0" />
+                  <span>
+                    This contact has opted out of WhatsApp messages. Outbound messaging is blocked.
+                  </span>
+                </div>
+              ) : !isWindowOpen ? (
+                <div className="flex items-center justify-between gap-2 bg-amber-50 px-4 py-2 text-xs text-amber-900 border-b border-amber-200">
+                  <span className="flex items-center gap-1.5">
+                    <Info className="h-4 w-4 shrink-0" />
+                    24-hour customer service window is closed. Send an approved template message.
+                  </span>
+                  {canWrite && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="h-7 text-xs bg-white"
+                      onClick={() => setTemplateDialogOpen(true)}
+                    >
+                      <FileText className="mr-1 h-3 w-3" /> Choose Template
+                    </Button>
+                  )}
+                </div>
+              ) : null}
+
+              {replyTo && (
+                <div className="flex items-center justify-between bg-muted/40 px-4 py-1.5 text-xs border-b">
+                  <span className="truncate text-muted-foreground">
+                    Replying to: <strong>{replyTo.message}</strong>
+                  </span>
+                  <button type="button" onClick={() => setReplyTo(null)}>
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              )}
+
+              {/* Composer */}
+              {canWrite ? (
+                <form
+                  onSubmit={handleSendText}
+                  className="p-3 flex items-center gap-2 relative"
+                >
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant="ghost"
+                    aria-label="Insert emoji"
+                    onClick={() => setShowEmoji((v) => !v)}
+                  >
+                    <Smile className="h-4 w-4" />
+                  </Button>
+                  {showEmoji && (
+                    <div className="absolute bottom-14 left-3 z-30">
+                      <EmojiPicker
+                        onEmojiSelect={(emoji: string) => {
+                          setComposerText((t) => `${t}${emoji}`);
+                          setShowEmoji(false);
+                        }}
+                      />
+                    </div>
+                  )}
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant="ghost"
+                    aria-label="Send template"
+                    disabled={isOptedOut}
+                    onClick={() => setTemplateDialogOpen(true)}
+                  >
+                    <FileText className="h-4 w-4" />
+                  </Button>
+                  <Input
+                    value={composerText}
+                    onChange={(e) => setComposerText(e.target.value)}
+                    disabled={isOptedOut || !isWindowOpen}
+                    placeholder={
+                      isOptedOut
+                        ? "Contact opted out"
+                        : !isWindowOpen
+                          ? "24h window closed — use template button"
+                          : "Type a WhatsApp reply..."
+                    }
+                    className="flex-1"
+                  />
+                  <Button
+                    type="submit"
+                    disabled={
+                      sendingText || isOptedOut || !isWindowOpen || !composerText.trim()
+                    }
+                    className="bg-[#00875A] hover:bg-[#064E3B]"
+                  >
+                    {sendingText ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Send className="h-4 w-4" />
+                    )}
+                  </Button>
+                </form>
+              ) : (
+                <div className="px-4 py-2.5 text-xs text-muted-foreground">
+                  Read-only viewer access — you cannot send messages in this workspace.
+                </div>
+              )}
+            </div>
+          </>
+        ) : (
+          <div className="flex flex-1 flex-col items-center justify-center p-8 text-center space-y-3">
+            <div className="rounded-full bg-[#00875A]/10 p-4 text-[#00875A]">
+              <MessageSquare className="h-8 w-8" />
+            </div>
+            <h2 className="text-lg font-semibold">Select a conversation</h2>
+            <p className="max-w-sm text-sm text-muted-foreground">
+              Choose a customer thread from the left pane or start a new WhatsApp chat to view messages, assign teammates, and manage internal notes.
+            </p>
           </div>
-        )
-      ) : (
-        <div className="flex-1">
-          <ChatWindow
-            selectedContact={selectedContact}
-            selectedPhone={selectedPhone}
-            message={message}
-            setMessage={setMessage}
-            messageLoading={messageLoading}
-            handleMuteConversation={handleMuteConversation}
-            handleDeleteConversation={handleDeleteConversation}
-            templates={templates}
-            template={template}
-            handleSendTemplate={handleSendTemplate}
-            templateDialogOpen={templateDialogOpen}
-            setTemplateDialogOpen={setTemplateDialogOpen}
-            setNewChatDialogOpen={setNewChatDialogOpen}
-          />
-        </div>
+        )}
+      </section>
+
+      {/* Pane 3: Customer Details, Assignment & Internal Notes */}
+      {selectedPhone && (
+        <>
+          <aside className="hidden xl:flex w-[300px] shrink-0 flex-col border-l bg-background">
+            <CustomerDetailsPane
+              phoneNumber={selectedPhone}
+              contact={activeContact}
+              threadStatus={threadMeta.status}
+              assignedTo={threadMeta.assignedTo}
+              internalNotes={threadMeta.internalNotes}
+              members={members}
+              canWrite={canWrite}
+              onThreadUpdated={() => {
+                void loadThreadDetail(selectedPhone, 1, false);
+                void loadThreads();
+              }}
+            />
+          </aside>
+
+          <Sheet open={detailsSheetOpen} onOpenChange={setDetailsSheetOpen}>
+            <SheetContent className="w-full sm:max-w-sm p-0">
+              <SheetHeader className="p-4 border-b">
+                <SheetTitle>Conversation Details</SheetTitle>
+              </SheetHeader>
+              <CustomerDetailsPane
+                phoneNumber={selectedPhone}
+                contact={activeContact}
+                threadStatus={threadMeta.status}
+                assignedTo={threadMeta.assignedTo}
+                internalNotes={threadMeta.internalNotes}
+                members={members}
+                canWrite={canWrite}
+                onThreadUpdated={() => {
+                  void loadThreadDetail(selectedPhone, 1, false);
+                  void loadThreads();
+                }}
+              />
+            </SheetContent>
+          </Sheet>
+        </>
       )}
 
+      {/* Approved Template Picker Dialog */}
+      <Dialog open={templateDialogOpen} onOpenChange={setTemplateDialogOpen}>
+        <DialogContent className="max-w-md max-h-[80vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>Send Approved Template</DialogTitle>
+            <DialogDescription>
+              Select an approved WhatsApp Business template to send to {selectedPhone}.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2">
+            {approvedTemplates.length === 0 ? (
+              <div className="py-6 text-center space-y-2">
+                <p className="text-sm text-muted-foreground">
+                  No approved templates synced yet.
+                </p>
+                <Button asChild size="sm" variant="outline">
+                  <Link href="/templates">Manage Templates</Link>
+                </Button>
+              </div>
+            ) : (
+              approvedTemplates.map((tpl: { id?: string; name: string; category?: string; language?: string; components?: Array<{ text?: string }> }) => (
+                <div
+                  key={tpl.id || tpl.name}
+                  className="rounded-lg border p-3 flex items-center justify-between gap-3"
+                >
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium truncate">{tpl.name}</p>
+                    <p className="text-xs text-muted-foreground truncate">
+                      {tpl.components?.find((c) => c.text)?.text || tpl.category}
+                    </p>
+                  </div>
+                  <Button
+                    size="sm"
+                    disabled={sendingTemplate}
+                    onClick={() => handleSendTemplate(tpl)}
+                    className="bg-[#00875A] hover:bg-[#064E3B] shrink-0"
+                  >
+                    Send
+                  </Button>
+                </div>
+              ))
+            )}
+          </div>
+        </DialogContent>
+      </Dialog>
+
       {/* New Chat Dialog */}
-      <NewChatDialog
-        open={newChatDialogOpen}
-        onOpenChange={setNewChatDialogOpen}
-        phone={newChatPhone}
-        onPhoneChange={setNewChatPhone}
-        message={newChatMessage}
-        onMessageChange={setNewChatMessage}
-        onSubmit={handleStartNewChat}
-      />
+      <Dialog open={newChatOpen} onOpenChange={setNewChatOpen}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Start New Conversation</DialogTitle>
+            <DialogDescription>
+              Enter a recipient&apos;s WhatsApp phone number with country code.
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleStartNewChat} className="space-y-3">
+            <div className="space-y-1">
+              <Label htmlFor="nc-phone">Phone Number *</Label>
+              <Input
+                id="nc-phone"
+                required
+                placeholder="+919876543210"
+                value={newChatPhone}
+                onChange={(e) => setNewChatPhone(e.target.value)}
+              />
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="nc-name">Display Name (optional)</Label>
+              <Input
+                id="nc-name"
+                placeholder="Priya Sharma"
+                value={newChatName}
+                onChange={(e) => setNewChatName(e.target.value)}
+              />
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setNewChatOpen(false)}>
+                Cancel
+              </Button>
+              <Button type="submit" className="bg-[#00875A] hover:bg-[#064E3B]">
+                Open Thread
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
 
-// Mock data for conversations
-const conversations = [
-  {
-    id: 1,
-    name: "Sarah Johnson",
-    initials: "SJ",
-    avatar: "/placeholder.svg?height=40&width=40",
-    lastMessage: "Thanks for the quick response! The product works great.",
-    time: "2m",
-    unread: 2,
-    phone: "+1234567890",
-    email: "sarah.j@example.com",
-    tags: ["Customer", "Premium"],
-    status: "Active",
-    archived: false,
-    muted: false,
-  },
-  {
-    id: 2,
-    name: "Michael Chen",
-    initials: "MC",
-    avatar: "/placeholder.svg?height=40&width=40",
-    lastMessage: "I'm having trouble with my order #45678. Can you help?",
-    time: "15m",
-    unread: 1,
-    phone: "+1987654321",
-    email: "michael.c@example.com",
-    tags: ["Customer", "Support"],
-    status: "Active",
-    archived: false,
-    muted: false,
-  },
-  {
-    id: 3,
-    name: "Emily Rodriguez",
-    initials: "ER",
-    avatar: "/placeholder.svg?height=40&width=40",
-    lastMessage:
-      "Do you have this item in blue? I only see red on the website.",
-    time: "1h",
-    unread: 0,
-    phone: "+1122334455",
-    email: "emily.r@example.com",
-    tags: ["Lead", "Retail"],
-    status: "Inactive",
-    archived: false,
-    muted: true,
-  },
-  {
-    id: 4,
-    name: "David Kim",
-    initials: "DK",
-    avatar: "/placeholder.svg?height=40&width=40",
-    lastMessage: "When will my order ship? I placed it 2 days ago.",
-    time: "3h",
-    unread: 0,
-    phone: "+1555666777",
-    email: "david.k@example.com",
-    tags: ["Customer", "Enterprise"],
-    status: "Active",
-    archived: true,
-    muted: false,
-  },
-  {
-    id: 5,
-    name: "Lisa Wang",
-    initials: "LW",
-    avatar: "/placeholder.svg?height=40&width=40",
-    lastMessage: "I'd like to return this item. What's the process?",
-    time: "5h",
-    unread: 0,
-    phone: "+1777888999",
-    email: "lisa.w@example.com",
-    tags: ["Lead", "E-commerce"],
-    status: "Inactive",
-    archived: false,
-    muted: false,
-  },
-  {
-    id: 6,
-    name: "James Wilson",
-    initials: "JW",
-    avatar: "/placeholder.svg?height=40&width=40",
-    lastMessage: "Is there a discount for  orders?",
-    time: "1d",
-    unread: 0,
-    phone: "+1999000111",
-    email: "james.w@example.com",
-    tags: ["Lead", "Wholesale"],
-    status: "Active",
-    archived: false,
-    muted: false,
-  },
-];
+export default function ConversationsPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="flex h-screen items-center justify-center text-sm text-muted-foreground">
+          Loading Team Inbox...
+        </div>
+      }
+    >
+      <ConversationsInner />
+    </Suspense>
+  );
+}
