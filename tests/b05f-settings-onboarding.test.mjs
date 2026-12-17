@@ -37,4 +37,8 @@ test("B05-F Settings, Workspace, Global States & Meta Legal Readiness", () => {
   assert.ok(fs.existsSync(path.join(root, "app/help-support/page.tsx")));
   assert.ok(dataDeletionPage.includes("/privacy-policy"));
   assert.ok(dataDeletionPage.includes("/terms-of-service"));
+
+  // Sidebar must define --sidebar-width CSS variable so the desktop spacer prevents content overlap
+  const sidebarUi = fs.readFileSync(path.join(root, "components/ui/sidebar.tsx"), "utf8");
+  assert.ok(sidebarUi.includes('"--sidebar-width": SIDEBAR_WIDTH'));
 });

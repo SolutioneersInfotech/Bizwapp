@@ -208,6 +208,12 @@ const Sidebar = React.forwardRef<
     return (
       <div
         ref={ref}
+        style={
+          {
+            "--sidebar-width": SIDEBAR_WIDTH,
+            "--sidebar-width-icon": SIDEBAR_WIDTH_ICON,
+          } as React.CSSProperties
+        }
         className="group peer hidden md:block text-sidebar-foreground"
         data-state={state.isOpen ? "expanded" : "collapsed"}
         data-collapsible={!state.isOpen ? collapsible : ""}
