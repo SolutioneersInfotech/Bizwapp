@@ -1,7 +1,28 @@
 "use client";
 
-import { useState, useRef, useEffect } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import {
+  Bookmark,
+  ChevronLeft,
+  ChevronRight,
+  Download,
+  Edit,
+  Eye,
+  Loader2,
+  MessageSquare,
+  MoreHorizontal,
+  Plus,
+  RefreshCw,
+  Search,
+  Tag,
+  Trash,
+  Upload,
+  X,
+} from "lucide-react";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import {
   Card,
   CardContent,
@@ -9,24 +30,15 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
-  Search,
-  Filter,
-  Plus,
-  MoreHorizontal,
-  Download,
-  Upload,
-  Tag,
-  MessageSquare,
-  Trash,
-  Edit,
-  FileUp,
-} from "lucide-react";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { Badge } from "@/components/ui/badge";
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -35,6 +47,15 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import {
   Table,
   TableBody,
@@ -43,1238 +64,1001 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog";
-import { Label } from "@/components/ui/label";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Textarea } from "@/components/ui/textarea";
+import { ContactDetailsSheet } from "@/components/contacts/ContactDetailsSheet";
+import { ImportContactsDialog } from "@/components/contacts/ImportContactsDialog";
+import { useAuth } from "@/contexts/AuthContext";
+import { useWorkspace } from "@/contexts/WorkspaceContext";
 import { useToast } from "@/hooks/use-toast";
-import * as XLSX from "xlsx";
-import usePostData from "@/hooks/api/usePostData";
-import useGetContacts from "../../hooks/api/useGetContact";
-import useUpdateContact from "../../hooks/api/usePutData";
-import ContactForm from "@/components/ui/contactForm";
-import { DialogPortal } from "@radix-ui/react-dialog";
-import { Spinner } from "@/components/ui/spinner";
-import useDelete from "@/hooks/api/useDelete";
-import { Checkbox } from "@/components/ui/checkbox";
-import deleteMultipleContacts from "../../hooks/api/deleteMultipleContacts"
-
-interface ImportedContactItem {
-  id: number;
-  name: string;
-  initials: string;
-  email: string | null;
-  phone: string;
-  avatar: string;
-  tags: string[];
-  lastContact: string;
-  status: string;
-}
-
-interface BackendContactItem {
-  _id: string;
-  name: string;
-  phone: string;
-  email?: string;
-  avatar?: string;
-  initials?: string;
-  tags: string[];
-  lastContact?: string;
-  status?: string;
-}
-
-interface ContactPickerEntry {
-  name?: string[];
-  email?: string[];
-  tel?: string[];
-}
-
-interface NavigatorWithContacts extends Navigator {
-  contacts?: {
-    select: (
-      properties: string[],
-      options?: { multiple?: boolean }
-    ) => Promise<ContactPickerEntry[]>;
-  };
-}
+import {
+  type ConsentStatus,
+  type ContactRecord,
+  type ContactStatus,
+  type SegmentRecord,
+  bulkDeleteContacts,
+  bulkUpdateContactStatus,
+  bulkUpdateContactTags,
+  createContact,
+  createSegment,
+  deleteContactById,
+  deleteSegment,
+  exportContactsCsvFile,
+  fetchContacts,
+  fetchSegments,
+  updateContactById,
+} from "@/lib/contacts-api";
 
 export default function ContactsPage() {
+  const { user } = useAuth();
+  const { activeWorkspaceId, workspaceEpoch, canWrite } = useWorkspace();
   const { toast } = useToast();
-  const [contacts, setContacts] = useState<any[]>([]);
 
+  const userId = user?.id || null;
+
+  // Query & filter state
+  const [searchInput, setSearchInput] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
-  const [googleSheetLink, setGoogleSheetLink] = useState("");
-  const [activeTab, setActiveTab] = useState("all");
-  const [filteredContacts, setFilteredContacts] = useState(contacts);
-  const [isMobileWithContactSupport, setIsMobileWithContactSupport] =
-    useState(false);
-  const [selectedContacts, setSelectedContacts] = useState<ImportedContactItem[]>([]);
-  const [importMode, setImportMode] = useState("immediate");
-  const [intervalValue, setIntervalValue] = useState(10);
-  const [intervalUnit, setIntervalUnit] = useState("minutes");
-  const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [tagFilter, setTagFilter] = useState("all");
+  const [consentFilter, setConsentFilter] = useState("all");
+  const [sortBy, setSortBy] = useState<"createdAt" | "name" | "status" | "lastContact">("createdAt");
+  const [sortOrder, setSortOrder] = useState<"asc" | "desc">("desc");
+  const [page, setPage] = useState(1);
+  const limit = 25;
 
+  // Data state
+  const [contacts, setContacts] = useState<ContactRecord[]>([]);
+  const [availableTags, setAvailableTags] = useState<string[]>([]);
+  const [total, setTotal] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [segments, setSegments] = useState<SegmentRecord[]>([]);
 
-  // Import dialog state
-  const [importDialogOpen, setImportDialogOpen] = useState(false);
-  const [importedContacts, setImportedContacts] = useState<ImportedContactItem[]>([]);
-  const [selectedContact, setSelectedContact] = useState({
-    name: "",
-    phone: "",
-    email: "",
-  }); // State for selected contact
-  const [isEditing, setIsEditing] = useState(false); // State for edit mode
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const [contactData, setContactData] = useState({
-    name: "",
-    phone: "",
-    email: "",
-  });
-  const [updatingContactId, setUpdatingContactId] = useState("");
+  // Selection & dialogs
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [detailsContactId, setDetailsContactId] = useState<string | null>(null);
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
+  const [exporting, setExporting] = useState(false);
 
-  // Add contact dialog state
-  const [addContactDialogOpen, setAddContactDialogOpen] = useState(false);
-  const [newContact, setNewContact] = useState({
-    name: "",
-    phone: "",
-    email: "",
-  });
+  // Add / Edit modal
+  const [formOpen, setFormOpen] = useState(false);
+  const [editingContact, setEditingContact] = useState<ContactRecord | null>(null);
+  const [formName, setFormName] = useState("");
+  const [formPhone, setFormPhone] = useState("");
+  const [formEmail, setFormEmail] = useState("");
+  const [formTags, setFormTags] = useState("");
+  const [formStatus, setFormStatus] = useState<ContactStatus>("Active");
+  const [formConsent, setFormConsent] = useState<ConsentStatus>("unknown");
+  const [formNotes, setFormNotes] = useState("");
+  const [savingForm, setSavingForm] = useState(false);
 
-  const [userId, setUserId] = useState<string | null>(null);
-  const [mounted, setMounted] = useState(false);
-  const [contactIdToDelete, setContactIdToDelete] = useState<string | null>(null);
-  const [tickedContacts, setTickedContacts] = useState<string[]>([]);
-    const [isDeleting, setIsDeleting] = useState(false);
+  // Delete confirmation modal
+  const [deleteTargets, setDeleteTargets] = useState<ContactRecord[]>([]);
+  const [deleting, setDeleting] = useState(false);
 
+  // Bulk tags modal
+  const [bulkTagOpen, setBulkTagOpen] = useState(false);
+  const [bulkTagInput, setBulkTagInput] = useState("");
+  const [bulkTagMode, setBulkTagMode] = useState<"add" | "remove">("add");
+  const [applyingBulk, setApplyingBulk] = useState(false);
 
+  // Save segment modal
+  const [segmentDialogOpen, setSegmentDialogOpen] = useState(false);
+  const [segmentName, setSegmentName] = useState("");
+  const [savingSegment, setSavingSegment] = useState(false);
 
-  const [selectAll, setSelectAll] = useState(false);
-
-  const queryClient = useQueryClient();
-
+  // Debounce search input
   useEffect(() => {
-    setMounted(true);
-    const raw = localStorage.getItem("user");
-    const userData = raw ? JSON.parse(raw) : null;
-    if (userData) {
-      const id = userData.id || userData.user?._id || null;
-      setUserId(id);
-    }
-  }, []);
+    const t = setTimeout(() => {
+      setPage(1);
+      setSearchQuery(searchInput);
+    }, 300);
+    return () => clearTimeout(t);
+  }, [searchInput]);
 
-  useEffect(() => {
-    const isMobile = window.innerWidth <= 768;
-    setIsMobileWithContactSupport(isMobile); // just based on screen size
-  }, []); // ← no need to depend on state in dependency array
-
-  const handleContactPicker = async () => {
-    try {
-      const navWithContacts = navigator as NavigatorWithContacts;
-      if (!("contacts" in navigator) || !navWithContacts.contacts?.select) {
-        alert("Contact Picker API is not supported on this device/browser.");
-        return;
-      }
-
-      const contacts = await navWithContacts.contacts.select(
-        ["name", "email", "tel"],
-        {
-          multiple: true,
-        }
-      );
-
-      const formattedContacts = contacts.map((contact, index) => {
-        const name = contact.name?.[0] || "Unknown";
-        const email = contact.email?.[0] || "";
-        const phone = contact.tel?.[0] || "";
-
-        const initials = name
-          .split(" ")
-          .map((n: string) => n[0])
-          .join("")
-          .toUpperCase()
-          .slice(0, 2);
-
-        return {
-          id: Date.now() + index,
-          name,
-          initials,
-          email,
-          phone,
-          avatar: "/placeholder.svg?height=32&width=32",
-          tags: ["Imported"],
-          lastContact: "Never",
-          status: "Active",
-        };
-      });
-
-      console.log("Formatted Contacts:", formattedContacts);
-      setSelectedContacts(formattedContacts); // Or your desired state
-    } catch (error) {
-      console.error("Contact pick failed", error);
-    }
-  };
-
-  const {
-    data: getContacts,
-    loading,
-    error,
-    refetch,
-  } = useGetContacts(userId ? `/api/auth/getContacts/${userId}` : null);
-
-  const updateContactMutation = useUpdateContact(
-    updatingContactId ? `/api/auth/updateContact/${updatingContactId}` : ""
-  );
-
-  // Filter contacts based on search query and active tab
-  const filterContacts = () => {
-    let result = [...contacts];
-
-    // Filter by tab
-    if (activeTab === "active") {
-      result = result.filter((contact) => contact.status === "Active");
-    } else if (activeTab === "blocked") {
-      result = result.filter((contact) => contact.status === "Blocked");
-    } else if (activeTab === "groups") {
-      // In a real app, you would filter by groups
-      result = result.filter((contact) => contact.tags.includes("Group"));
-    }
-
-    // Filter by search query
-    if (searchQuery) {
-      const query = searchQuery.toLowerCase();
-      result = result.filter(
-        (contact) =>
-          contact.name.toLowerCase().includes(query) ||
-          contact.email.toLowerCase().includes(query) ||
-          contact.phone.includes(query)
-      );
-    }
-
-    setFilteredContacts(result);
-  };
-
-  // Handle tab change
-  const handleTabChange = (value: string) => {
-    setActiveTab(value);
-    filterContacts();
-  };
-
-  // Handle search
-  const handleSearch = (e: React.ChangeEvent<HTMLInputElement>) => {
-    setSearchQuery(e.target.value);
-    filterContacts();
-  };
-
-  // Handle file upload for import
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      try {
-        const result = event.target?.result;
-        if (!result || typeof result === "string") return;
-        const data = new Uint8Array(result);
-        const workbook = XLSX.read(data, { type: "array" });
-
-        // Get the first worksheet
-        const worksheetName = workbook.SheetNames[0];
-        const worksheet = workbook.Sheets[worksheetName];
-
-        // Convert to JSON
-        const jsonData = XLSX.utils.sheet_to_json<Record<string, unknown>>(worksheet);
-
-        // Format the data
-        const formattedContacts: ImportedContactItem[] = jsonData.map((row, index) => {
-          const name = String(
-            row.name ||
-            row.Name ||
-            row.NAME ||
-            row["Full Name"] ||
-            `Contact ${index + 1}`
-          );
-          const phone = String(
-            row.phone ||
-            row["Phone Number"] ||
-            row.Phone ||
-            row.PHONE ||
-            row.phoneNumber ||
-            row.PhoneNumber ||
-            row.mobile ||
-            row.Mobile ||
-            ""
-          );
-          const emailRaw = String(row.email || row.Email || row.EMAIL || "");
-          const email = emailRaw.trim() !== "" ? emailRaw.trim() : null;
-
-          // Generate initials from name
-          const initials = name
-            .split(" ")
-            .map((part: string) => part[0])
-            .join("")
-            .toUpperCase()
-            .substring(0, 2);
-
-          return {
-            id: Date.now() + index,
-            name,
-            initials,
-            email,
-            phone,
-            avatar: "/placeholder.svg?height=32&width=32",
-            tags: ["Imported"],
-            lastContact: "Never",
-            status: "Active",
-          };
-        });
-
-        setImportedContacts(formattedContacts);
-
-        toast({
-          title: "File Imported",
-          description: `Successfully imported ${formattedContacts.length} contacts.`,
-        });
-      } catch (error) {
-        console.error("Error parsing file:", error);
-        toast({
-          title: "Import Failed",
-          description:
-            "There was an error parsing the file. Please check the format and try again.",
-          variant: "destructive",
-        });
-      }
-    };
-
-    reader.readAsArrayBuffer(file);
-  };
-
-  const { mutate, isError, data } = usePostData(
-    userId ? `/api/auth/addContact/${userId}` : "/api/auth/addContact"
-  );
-
-  // Handle import confirmation
-  const handleImportConfirm = () => {
-    if (importedContacts.length === 0 && selectedContacts.length === 0) {
-      toast({
-        title: "No Contacts to Import",
-        description: "Please upload a file with contacts first.",
-        variant: "destructive",
-      });
+  const loadContacts = useCallback(async () => {
+    if (!userId) {
+      setLoading(false);
       return;
     }
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await fetchContacts({
+        userId,
+        page,
+        limit,
+        search: searchQuery,
+        status: statusFilter,
+        tag: tagFilter,
+        consent: consentFilter,
+        sortBy,
+        sortOrder,
+      });
+      setContacts(Array.isArray(res.contacts) ? res.contacts : []);
+      setAvailableTags(Array.isArray(res.availableTags) ? res.availableTags : []);
+      setTotal(res.pagination?.total ?? 0);
+      setTotalPages(res.pagination?.totalPages ?? 1);
+      setSelectedIds([]);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Failed to load contacts");
+    } finally {
+      setLoading(false);
+    }
+  }, [userId, page, searchQuery, statusFilter, tagFilter, consentFilter, sortBy, sortOrder]);
 
-    setFilteredContacts((prevContacts) => [
-      ...prevContacts,
-      ...importedContacts,
-      ...selectedContacts,
-    ]);
+  const loadSegments = useCallback(async () => {
+    if (!userId) return;
+    try {
+      const res = await fetchSegments();
+      setSegments(Array.isArray(res.segments) ? res.segments : []);
+    } catch {
+      // Non-fatal
+    }
+  }, [userId]);
 
-    // Add imported contacts to the contacts list
-    setContacts((prevContacts) => [
-      ...prevContacts,
-      ...importedContacts,
-      ...selectedContacts,
-    ]);
+  useEffect(() => {
+    void loadContacts();
+  }, [loadContacts, activeWorkspaceId, workspaceEpoch]);
 
-    // Reset imported contacts
-    setImportedContacts([]);
-    // setSelectedContacts([])
+  useEffect(() => {
+    void loadSegments();
+  }, [loadSegments, activeWorkspaceId, workspaceEpoch]);
 
-    const contactsToSend = importedContacts.map(
-      ({ id, ...contact }) => contact
-    );
-
-    const contactsToSendFromMobile = selectedContacts.map(
-      ({ id, ...contact }) => contact
-    );
-    const finalPayload =
-      contactsToSend.length > 0 ? contactsToSend : contactsToSendFromMobile;
-
-    mutate(finalPayload, {
-      onSuccess: (data) => {
-        toast({
-          title: "Success",
-          description: data.message,
-        });
-        console.log("Success:", data);
-        queryClient.invalidateQueries({
-          queryKey: [
-            "contacts",
-            `https://api.bizwapp.com/api/auth/getContacts/${userId}`,
-          ],
-        });
-      },
-      onError: (error: unknown) => {
-        const apiError = error as { error?: string; message?: string };
-        toast({
-          title: "Error",
-          description: apiError.error || apiError.message || "Something went wrong!",
-        });
-        console.error("Error:", apiError.error || apiError.message);
-      },
-    });
-
-    // Close dialog
-    setImportDialogOpen(false);
-
-    // toast({
-    //   title: "Contacts Imported",
-    //   description: `${importedContacts.length} contacts have been added to your list.`,
-    // });
+  const openAddDialog = () => {
+    setEditingContact(null);
+    setFormName("");
+    setFormPhone("");
+    setFormEmail("");
+    setFormTags("");
+    setFormStatus("Active");
+    setFormConsent("unknown");
+    setFormNotes("");
+    setFormOpen(true);
   };
 
-  const handleEdit = (contact: BackendContactItem) => {
-    const { _id, name, phone, email } = contact;
-    setUpdatingContactId(_id);
-    const updateData = { name, phone, email: email || "" };
-    setSelectedContact(updateData);
-    setIsDialogOpen(true);
+  const openEditDialog = (contact: ContactRecord) => {
+    setEditingContact(contact);
+    setFormName(contact.name);
+    setFormPhone(contact.normalizedPhone || contact.phone);
+    setFormEmail(contact.email || "");
+    setFormTags((contact.tags || []).join(", "));
+    setFormStatus(contact.status || "Active");
+    setFormConsent(contact.whatsappOptIn?.status || "unknown");
+    setFormNotes(contact.notes || "");
+    setFormOpen(true);
   };
 
-  // Handle export
-  const handleExport = () => {
-    // Create a worksheet from the contacts data
-    const worksheet = XLSX.utils.json_to_sheet(
-      contacts.map((contact) => ({
-        Name: contact.name,
-        Phone: contact.phone,
-        Email: contact.email,
-        Status: contact.status,
-        Tags: contact.tags.join(", "),
-        "Last Contact": contact.lastContact,
-      }))
-    );
-
-    // Create a workbook with the worksheet
-    const workbook = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(workbook, worksheet, "Contacts");
-
-    // Generate the file and trigger download
-    XLSX.writeFile(workbook, "contacts_export.xlsx");
-
-    toast({
-      title: "Contacts Exported",
-      description: `${contacts.length} contacts have been exported to Excel.`,
-    });
-  };
-
-  // Handle add contact form change
-  const handleAddContactChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const { name, value } = e.target;
-    setNewContact((prev) => ({
-      ...prev,
-      [name]: value,
-    }));
-  };
-
-  // Handle add contact submission
-  const handleAddContactSubmit = (e: React.FormEvent<HTMLFormElement>) => {
+  const handleSaveContact = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!userId || savingForm) return;
+    const tags = formTags
+      .split(",")
+      .map((t) => t.trim())
+      .filter(Boolean);
 
-    // Validate required fields
-    if (!newContact.name || !newContact.phone) {
+    setSavingForm(true);
+    try {
+      if (editingContact) {
+        await updateContactById(editingContact._id, {
+          name: formName.trim(),
+          phone: formPhone.trim(),
+          email: formEmail.trim(),
+          tags,
+          status: formStatus,
+          notes: formNotes.trim(),
+        });
+        toast({ title: "Contact updated" });
+      } else {
+        await createContact(userId, {
+          name: formName.trim(),
+          phone: formPhone.trim(),
+          email: formEmail.trim() || undefined,
+          tags,
+          status: formStatus,
+          optInStatus: formConsent,
+          notes: formNotes.trim(),
+        });
+        toast({ title: "Contact created" });
+      }
+      setFormOpen(false);
+      await loadContacts();
+    } catch (err: unknown) {
       toast({
-        title: "Validation Error",
-        description: "Name and Contact Number are required fields.",
+        title: editingContact ? "Update failed" : "Creation failed",
+        description: err instanceof Error ? err.message : "Could not save contact",
         variant: "destructive",
       });
-      return;
-    }
-
-    // Generate initials from name
-    const initials = newContact.name
-      .split(" ")
-      .map((part) => part[0])
-      .join("")
-      .toUpperCase()
-      .substring(0, 2);
-
-    // Create new contact object
-    const contact = {
-      id: Date.now(),
-      name: newContact.name,
-      initials,
-      email: newContact.email || "",
-      avatar: "/placeholder.svg?height=32&width=32",
-      phone: newContact.phone,
-      tags: ["New"],
-      lastContact: "Never",
-      status: "Active",
-    };
-
-    // Add to contacts list
-    setContacts((prev) => [...prev, contact]);
-
-    // Reset form
-    setNewContact({
-      name: "",
-      phone: "",
-      email: "",
-    });
-
-    // Close dialog
-    setAddContactDialogOpen(false);
-
-    toast({
-      title: "Contact Added",
-      description: `${contact.name} has been added to your contacts.`,
-    });
-  };
-
-  // const [newContact, setNewContact] = useState({ name: "", phone: "", email: "" });
-  const [isDialogOpen, setIsDialogOpen] = useState(false);
-
-  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    setNewContact({ ...newContact, [e.target.name]: e.target.value });
-  };
-
-  const { mutate: addContactMutate, status } = usePostData(
-    `https://api.bizwapp.com/api/auth/addContact/${userId}`
-  );
-  const isLoading = status === "pending";
-
-  const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-
-    const contactArray = [newContact];
-    console.log("contactdata", contactArray);
-    addContactMutate(contactArray, {
-      onSuccess: (data) => {
-        console.log("data", data);
-        queryClient.invalidateQueries({
-          queryKey: [
-            "contacts",
-            `https://api.bizwapp.com/api/auth/getContacts/${userId}`,
-          ],
-        });
-        toast({
-          title: "Success",
-          description: data.message,
-        });
-        setAddContactDialogOpen(false);
-      },
-      onError: (error: unknown) => {
-        const apiError = error as { error?: string; message?: string };
-        console.log("error", error);
-        toast({
-          title: "Error",
-          description: apiError.error || apiError.message || "Enter unique email or Phone Number!",
-        });
-      },
-    });
-  };
-
-  // Handle form submission
-  const handleFormSubmit = (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    // Handle saving the contact data here
-
-    updateContactMutation.mutate(
-      {
-        id: updatingContactId, // Pass ID correctly
-        updatedData: selectedContact, // Pass updated data
-      },
-      {
-        onSuccess: () => {
-          console.log("Contact updated successfully!");
-          refetch;
-        },
-        onError: (error) => {
-          console.error("Error updating contact:", error);
-        },
-      }
-    );
-    setIsDialogOpen(false); // Close dialog after saving
-  };
-
-  // Handle input change
-  const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const { name, value } = e.target;
-    setContactData((prev) => ({ ...prev, [name]: value }));
-    setSelectedContact((prev) => ({ ...prev, [name]: value }));
-  };
-
-  // Handle closing the dialog
-  const handleCloseDialog = () => {
-    setIsDialogOpen(false);
-  };
-
-  console.log("contactIdToDelete", contactIdToDelete);
-
-  const { deleteItem } = useDelete(
-    `https://api.bizwapp.com/api/auth/deleteContact/${contactIdToDelete}`
-  );
-
-  const handleDelete = async (contactId: string) => {
-    console.log("contactId", contactId);
-    setContactIdToDelete(contactId);
-    const confirmed = window.confirm("Are you sure you want to delete?");
-    if (!confirmed) return;
-
-    const result = await deleteItem();
-    if (result) {
-      console.log("Deleted successfully:", result);
-      // Optionally refetch your contacts here
+    } finally {
+      setSavingForm(false);
     }
   };
 
-  queryClient.invalidateQueries({
-    queryKey: [
-      "contacts",
-      `https://api.bizwapp.com/api/auth/getContacts/${userId}`,
-    ],
-  });
-
-  const handleBulkDelete = async () => {
-    if (tickedContacts.length === 0) return;
-
-  setIsDeleteDialogOpen(true);
-
-
-    setIsDeleting(true);
-  };
-
-  const confirmBulkDelete = async () => {
-  try {
-    const result = await deleteMultipleContacts(tickedContacts);
-    
-    // Success message
-     setTickedContacts([]);
-    setIsDeleting(false);
-
-    toast({
-      title: "Contacts Deleted",
-      description: result.message || "Selected contacts deleted successfully",
-    });
-    
-    // Clear selection and refresh data
-    setSelectedContacts([]);
-    setSelectAll(false);    
-  } catch (error) {
-    console.error("Delete error:", error);
-    setIsDeleting(false);
-    toast({
-      title: "Error",
-      description: "Failed to delete contacts",
-      variant: "destructive",
-    });
-  } finally {
-    // Dialog close karo
-    setIsDeleteDialogOpen(false);
-    setIsDeleting(false);
-    setTickedContacts([]);
-  }
-};
-
-  console.log("isMobileWithContactSupport", isMobileWithContactSupport);
-
-  console.log("getContacts", getContacts);
-
-  const sheetUrl =
-    "https://docs.google.com/spreadsheets/d/1shXa0s0lLN8PTRXvQksDKoRw_jKmn_EAZTi2WcrO4gw/export?format=csv";
-
-  // fetch(sheetUrl)
-  //   .then(res => res.text())
-  //   .then(csv => {
-  //     console.log("hvdshjvshhsddvhvshjvshsdhskk",csv);
-  //   });
-
-  async function fetchSheetData() {
-    const sheetId = "YOUR_SHEET_ID"; // यहां अपना sheetId डालो
-    const url = `https://docs.google.com/spreadsheets/d/${sheetId}/gviz/tq?tqx=out:json`;
-
+  const handleConfirmDelete = async () => {
+    if (deleteTargets.length === 0 || deleting) return;
+    setDeleting(true);
     try {
-      const response = await fetch(url);
-      const text = await response.text();
-
-      // Google Sheet JSONP format में देता है, इसलिए साफ करना पड़ेगा
-      const json = JSON.parse(text.substr(47).slice(0, -2));
-
-      const rows = json.table.rows;
-
-      // Data निकालना (Full Name, Phone Number, Email)
-      const result = rows.map((row: { c: Array<{ v?: string } | null> }) => {
-        return {
-          fullName: row.c[0]?.v || "", // मान लो पहला column = Full Name
-          phone: row.c[1]?.v || "", // दूसरा column = Phone Number
-          email: row.c[2]?.v || "", // तीसरा column = Email
-        };
+      if (deleteTargets.length === 1) {
+        await deleteContactById(deleteTargets[0]._id);
+      } else {
+        await bulkDeleteContacts(deleteTargets.map((c) => c._id));
+      }
+      toast({
+        title: "Contacts deleted",
+        description: `Deleted ${deleteTargets.length} contact(s).`,
       });
-
-      console.log(result);
-    } catch (err) {
-      console.error("Error fetching sheet data", err);
+      setDeleteTargets([]);
+      await loadContacts();
+    } catch (err: unknown) {
+      toast({
+        title: "Delete failed",
+        description: err instanceof Error ? err.message : "Could not delete contacts",
+        variant: "destructive",
+      });
+    } finally {
+      setDeleting(false);
     }
-  }
+  };
 
-  fetchSheetData();
+  const handleBulkTagsSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const tags = bulkTagInput
+      .split(",")
+      .map((t) => t.trim())
+      .filter(Boolean);
+    if (tags.length === 0 || selectedIds.length === 0 || applyingBulk) return;
+
+    setApplyingBulk(true);
+    try {
+      await bulkUpdateContactTags({
+        contactIds: selectedIds,
+        ...(bulkTagMode === "add" ? { addTags: tags } : { removeTags: tags }),
+      });
+      toast({ title: "Tags updated" });
+      setBulkTagOpen(false);
+      setBulkTagInput("");
+      await loadContacts();
+    } catch (err: unknown) {
+      toast({
+        title: "Bulk tag failed",
+        description: err instanceof Error ? err.message : "Could not update tags",
+        variant: "destructive",
+      });
+    } finally {
+      setApplyingBulk(false);
+    }
+  };
+
+  const handleBulkStatus = async (payload: { status?: ContactStatus; optInStatus?: ConsentStatus }) => {
+    if (selectedIds.length === 0 || applyingBulk) return;
+    setApplyingBulk(true);
+    try {
+      await bulkUpdateContactStatus({ contactIds: selectedIds, ...payload });
+      toast({ title: "Contacts updated" });
+      await loadContacts();
+    } catch (err: unknown) {
+      toast({
+        title: "Bulk update failed",
+        description: err instanceof Error ? err.message : "Could not update contacts",
+        variant: "destructive",
+      });
+    } finally {
+      setApplyingBulk(false);
+    }
+  };
+
+  const handleExport = async () => {
+    if (exporting) return;
+    setExporting(true);
+    try {
+      await exportContactsCsvFile({
+        search: searchQuery,
+        status: statusFilter,
+        tag: tagFilter,
+        consent: consentFilter,
+        sortBy,
+        sortOrder,
+      });
+      toast({ title: "Export ready", description: "Downloaded contacts CSV." });
+    } catch (err: unknown) {
+      toast({
+        title: "Export failed",
+        description: err instanceof Error ? err.message : "Could not export contacts",
+        variant: "destructive",
+      });
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const handleSaveSegment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!segmentName.trim() || savingSegment) return;
+    setSavingSegment(true);
+    try {
+      await createSegment({
+        name: segmentName.trim(),
+        filters: {
+          search: searchQuery,
+          status: statusFilter,
+          tags: tagFilter !== "all" ? [tagFilter] : [],
+          consent: consentFilter,
+        },
+      });
+      toast({ title: "Segment saved" });
+      setSegmentName("");
+      setSegmentDialogOpen(false);
+      await loadSegments();
+    } catch (err: unknown) {
+      toast({
+        title: "Failed to save segment",
+        description: err instanceof Error ? err.message : "Could not create segment",
+        variant: "destructive",
+      });
+    } finally {
+      setSavingSegment(false);
+    }
+  };
+
+  const applySegment = (seg: SegmentRecord) => {
+    setPage(1);
+    setSearchInput(seg.filters?.search || "");
+    setSearchQuery(seg.filters?.search || "");
+    setStatusFilter(seg.filters?.status || "all");
+    setTagFilter(seg.filters?.tags?.[0] || "all");
+    setConsentFilter(seg.filters?.consent || "all");
+  };
+
+  const allOnPageSelected =
+    contacts.length > 0 && contacts.every((c) => selectedIds.includes(c._id));
 
   return (
     <div className="flex flex-col">
-      <div className="flex-1 space-y-4 p-3 pt-3 md:p-8">
+      <div className="flex-1 space-y-4 p-4 md:p-8">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-          <h2 className="text-3xl font-bold tracking-tight ml-8 md:m-0">
-            Contacts
-          </h2>
-          <div className="flex items-center gap-2">
-            <Dialog>
-              <DialogTrigger asChild>
-                <Button variant="outline" size="sm" className="h-8 gap-1">
-                  <Upload className="h-3.5 w-3.5" />
-
-                  <span>Export</span>
-                </Button>
-              </DialogTrigger>
-              <DialogContent>
-                <DialogHeader>
-                  <DialogTitle>Export Contacts</DialogTitle>
-                  <DialogDescription>
-                    Export your contacts to a CSV or Excel file.
-                  </DialogDescription>
-                </DialogHeader>
-                <div className="py-4">
-                  <p className="text-sm text-muted-foreground mb-4">
-                    You are about to export {contacts.length} contacts. Choose
-                    your preferred format:
-                  </p>
-                  <div className="flex gap-4">
-                    <Button onClick={handleExport} className="flex-1">
-                      <Download className="mr-2 h-4 w-4" />
-                      Export to Excel
-                    </Button>
-                  </div>
-                </div>
-              </DialogContent>
-            </Dialog>
-
-            <Dialog open={importDialogOpen} onOpenChange={setImportDialogOpen}>
-              <DialogTrigger asChild>
-                <Button variant="outline" size="sm" className="h-8 gap-1">
-                  <Download className="h-3.5 w-3.5" />
-                  <span>Import</span>
-                </Button>
-              </DialogTrigger>
-              <DialogContent className="sm:max-w-[525px]">
-                <DialogHeader>
-                  <DialogTitle>Import Contacts</DialogTitle>
-                  <DialogDescription>
-                    Upload a CSV or Excel file to import contacts.
-                  </DialogDescription>
-                </DialogHeader>
-                <div className="py-4">
-                  <div className="flex flex-col items-center justify-center border-2 border-dashed rounded-lg p-8 mb-4">
-                    <FileUp className="h-8 w-8 text-muted-foreground mb-2" />
-                    <p className="text-sm text-muted-foreground mb-4">
-                      Click the button below to select a CSV or Excel
-                      file.Ensure that column names match with Name , Phone and
-                      Email.
-                    </p>
-                    <input
-                      type="file"
-                      accept=".csv, application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, application/vnd.ms-excel"
-                      className="hidden"
-                      ref={fileInputRef}
-                      onChange={handleFileUpload}
-                    />
-                    <Button onClick={() => fileInputRef.current?.click()}>
-                      Click here to import CSV/XLSX file
-                    </Button>
-
-                    <div className="w-full mt-6 flex flex-col items-center">
-                      {/* Google Sheet Input */}
-                      <div className="w-full max-w-md flex flex-col gap-3">
-                        <input
-                          type="url"
-                          placeholder="Paste your Google Sheet link here"
-                          className="border border-green-600 rounded-lg p-3 w-full focus:outline-none focus:ring-2 focus:ring-green-400"
-                          value={googleSheetLink}
-                          onChange={(e) => setGoogleSheetLink(e.target.value)}
-                        />
-                        <Button
-                          variant="secondary"
-                          className="w-full"
-                          // onClick={handleGoogleSheetImport}
-                        >
-                          Import from Google Sheet
-                        </Button>
-                      </div>
-
-                      {/* Import Mode Radios */}
-                      <div className="w-full max-w-md mt-6 flex flex-col gap-3">
-                        <label className="flex items-center gap-2">
-                          <input
-                            type="radio"
-                            name="importMode"
-                            value="immediate"
-                            checked={importMode === "immediate"}
-                            onChange={(e) => setImportMode(e.target.value)}
-                            className="accent-green-600"
-                          />
-                          <span className="text-gray-700">
-                            Immediate add contacts when added in Google Sheet
-                          </span>
-                        </label>
-
-                        <label className="flex items-center gap-2">
-                          <input
-                            type="radio"
-                            name="importMode"
-                            value="scheduled"
-                            checked={importMode === "scheduled"}
-                            onChange={(e) => setImportMode(e.target.value)}
-                            className="accent-green-600"
-                          />
-                          <span className="text-gray-700">
-                            Give time frequency to add contacts
-                          </span>
-                        </label>
-                      </div>
-
-                      {/* Scheduled Interval Inputs */}
-                      {importMode === "scheduled" && (
-                        <div className="w-full max-w-md mt-4 flex items-center gap-3">
-                          <input
-                            type="number"
-                            min={1}
-                            value={intervalValue}
-                            onChange={(e) =>
-                              setIntervalValue(Number(e.target.value))
-                            }
-                            className="border rounded-lg p-2 w-24 text-center focus:outline-none focus:ring-2 focus:ring-green-400"
-                          />
-
-                          <select
-                            value={intervalUnit}
-                            onChange={(e) => setIntervalUnit(e.target.value)}
-                            className="border rounded-lg p-2 flex-1 focus:outline-none focus:ring-2 focus:ring-green-400"
-                          >
-                            <option value="minutes">Minutes</option>
-                            <option value="hours">Hours</option>
-                            <option value="days">Days</option>
-                          </select>
-                        </div>
-                      )}
-                    </div>
-
-                    <div className="w-full mt-6">
-                      {isMobileWithContactSupport && (
-                        <div className="flex justify-center mb-4">
-                          <Button
-                            variant="secondary"
-                            className="gap-2 px-4 py-2 rounded-lg shadow-sm"
-                            onClick={handleContactPicker}
-                          >
-                            <span role="img" aria-label="contacts">
-                              📇
-                            </span>
-                            <span>Select Contacts from Phone</span>
-                          </Button>
-                        </div>
-                      )}
-
-                      {selectedContacts.length > 0 && (
-                        <div className="border border-muted rounded-lg p-4 bg-muted/30">
-                          <h4 className="text-sm font-semibold mb-2 text-muted-foreground">
-                            Selected Contacts:
-                          </h4>
-                          <ul className="text-sm space-y-1">
-                            {selectedContacts.map((contact, index) => (
-                              <li key={index} className="text-muted-foreground">
-                                <span className="font-medium">
-                                  {contact.name || "Unnamed"}
-                                </span>{" "}
-                                – <span>{contact.phone || "No number"}</span>
-                              </li>
-                            ))}
-                          </ul>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-
-                  {importedContacts.length > 0 && (
-                    <div>
-                      <h3 className="text-sm font-medium mb-2">
-                        Preview ({importedContacts.length} contacts)
-                      </h3>
-                      <div className="border rounded-lg max-h-[200px] overflow-y-auto">
-                        <Table>
-                          <TableHeader>
-                            <TableRow>
-                              <TableHead>Name</TableHead>
-                              <TableHead>Phone</TableHead>
-                              <TableHead>Email</TableHead>
-                            </TableRow>
-                          </TableHeader>
-                          <TableBody>
-                            {importedContacts.slice(0, 5).map((contact) => (
-                              <TableRow key={contact.id}>
-                                <TableCell>{contact.name}</TableCell>
-                                <TableCell>{contact.phone}</TableCell>
-                                <TableCell>{contact.email}</TableCell>
-                              </TableRow>
-                            ))}
-                            {importedContacts.length > 5 && (
-                              <TableRow>
-                                <TableCell
-                                  colSpan={3}
-                                  className="text-center text-sm text-muted-foreground"
-                                >
-                                  And {importedContacts.length - 5} more
-                                  contacts...
-                                </TableCell>
-                              </TableRow>
-                            )}
-                          </TableBody>
-                        </Table>
-                      </div>
-                    </div>
-                  )}
-                </div>
-                <DialogFooter>
-                  <Button
-                    variant="outline"
-                    onClick={() => setImportDialogOpen(false)}
-                  >
-                    Cancel
-                  </Button>
-                  <Button
-                    onClick={handleImportConfirm}
-                    disabled={
-                      importedContacts.length === 0 &&
-                      selectedContacts.length === 0
-                    }
-                  >
-                    Import{" "}
-                    {importedContacts.length
-                      ? importedContacts.length
-                      : selectedContacts.length}{" "}
-                    Contacts
-                  </Button>
-                </DialogFooter>
-              </DialogContent>
-            </Dialog>
-
-            <Dialog
-              open={addContactDialogOpen}
-              onOpenChange={setAddContactDialogOpen}
+          <div>
+            <h1 className="text-3xl font-bold tracking-tight">Contacts</h1>
+            <p className="text-sm text-muted-foreground">
+              Manage workspace contacts, segments, tags, and WhatsApp opt-in consent.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={exporting}
+              onClick={() => void handleExport()}
             >
-              <DialogTrigger asChild>
-                <Button size="sm" className="h-8 gap-1">
-                  <Plus className="h-3.5 w-3.5" />
-                  <span>Add Contact</span>
-                </Button>
-              </DialogTrigger>
-              <ContactForm
-                title="Create Contact"
-                description="Fill in the details below."
-                contactData={newContact}
-                onChange={handleChange}
-                onSubmit={handleSubmit}
-                onClose={() => setAddContactDialogOpen(false)}
-                isLoading={isLoading}
-              />
-            </Dialog>
-            <div>
-      {/* Bulk Actions Toolbar */}
-      {tickedContacts.length > 0 && (
-        <div className=" flex items-center justify-between">
-          <div className="flex items-center gap-4">
-            <Button 
-              variant="outline" 
-              size="sm" 
-              onClick={handleBulkDelete}
-              disabled={isDeleting}
-              className="bg-red-600 hover:bg-red-500 hover:text-white text-white py-1 px-4"
-            >
-              {
-              // isDeleting 
-              false 
-              ? (
-                <Spinner size={16} className="mr-2" />
+              {exporting ? (
+                <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
               ) : (
-                <Trash className="h-4 w-4 mr-2" />
+                <Download className="mr-1.5 h-4 w-4" />
               )}
-              Delete Selected
+              Export CSV
             </Button>
+            {canWrite && (
+              <>
+                <Button variant="outline" size="sm" onClick={() => setImportOpen(true)}>
+                  <Upload className="mr-1.5 h-4 w-4" />
+                  Import CSV/XLSX
+                </Button>
+                <Button
+                  size="sm"
+                  onClick={openAddDialog}
+                  className="bg-[#00875A] hover:bg-[#064E3B]"
+                >
+                  <Plus className="mr-1.5 h-4 w-4" />
+                  Add Contact
+                </Button>
+              </>
+            )}
           </div>
         </div>
-      )}
 
-    </div>
+        {/* Saved Segments Strip */}
+        {(segments.length > 0 || canWrite) && (
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs font-medium text-muted-foreground flex items-center gap-1">
+              <Bookmark className="h-3.5 w-3.5" /> Segments:
+            </span>
+            {segments.map((seg) => (
+              <div
+                key={seg._id}
+                className="inline-flex items-center rounded-full border bg-background px-2.5 py-1 text-xs gap-1.5"
+              >
+                <button
+                  type="button"
+                  onClick={() => applySegment(seg)}
+                  className="font-medium hover:text-[#00875A]"
+                >
+                  {seg.name}
+                </button>
+                {canWrite && (
+                  <button
+                    type="button"
+                    aria-label={`Delete segment ${seg.name}`}
+                    onClick={() => void deleteSegment(seg._id).then(loadSegments)}
+                    className="text-muted-foreground hover:text-destructive"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                )}
+              </div>
+            ))}
+            {canWrite && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-7 text-xs"
+                onClick={() => setSegmentDialogOpen(true)}
+              >
+                + Save current filter
+              </Button>
+            )}
           </div>
-          
-        </div>
+        )}
 
-        <Dialog open={isDeleteDialogOpen} onOpenChange={setIsDeleteDialogOpen}>
-      <DialogContent className="sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle>Confirm Delete</DialogTitle>
-          <DialogDescription>
-            Are you sure you want to delete {tickedContacts.length} contact(s)?
-            This action cannot be undone.
-          </DialogDescription>
-        </DialogHeader>
-        
-        <div className="max-h-60 overflow-y-auto">
-          <h4 className="text-sm font-medium mb-2">Contacts to be deleted:</h4>
-          <ul className="text-sm text-muted-foreground space-y-1">
-            {getContacts?.contacts
-              ?.filter((contact: BackendContactItem) => tickedContacts.includes(contact._id))
-              .map((contact: BackendContactItem) => (
-                <li key={contact._id} className="flex items-center gap-2">
-                  • {contact.name} - {contact.phone}
-                </li>
-              ))
-            }
-          </ul>
-        </div>
-        
-        <DialogFooter className="sm:justify-end gap-2">
-          <Button 
-            type="button" 
-            variant="outline"
-            onClick={() => setIsDeleteDialogOpen(false)}
-          >
-            Cancel
-          </Button>
-          <Button 
-            type="button" 
-            variant="destructive"
-            onClick={confirmBulkDelete}
-          >
-            Delete {tickedContacts.length} Contact(s)
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-
-        <div className="flex items-center gap-2">
-          <div className="relative flex-1">
+        {/* Search & Filters */}
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-2">
+          <div className="relative md:col-span-5">
             <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
             <Input
               type="search"
-              placeholder="Search contacts..."
-              className="w-full bg-background pl-8 pr-4"
-              value={searchQuery}
-              onChange={handleSearch}
+              placeholder="Search name, phone, email, or tag..."
+              className="pl-8"
+              value={searchInput}
+              onChange={(e) => setSearchInput(e.target.value)}
             />
           </div>
-          <Button variant="outline" size="icon" className="h-9 w-9">
-            <Filter className="h-4 w-4" />
-          </Button>
+          <div className="md:col-span-2">
+            <Select
+              value={tagFilter}
+              onValueChange={(v) => {
+                setPage(1);
+                setTagFilter(v);
+              }}
+            >
+              <SelectTrigger><SelectValue placeholder="All tags" /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Tags</SelectItem>
+                {availableTags.map((t) => (
+                  <SelectItem key={t} value={t}>{t}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="md:col-span-3">
+            <Select
+              value={consentFilter}
+              onValueChange={(v) => {
+                setPage(1);
+                setConsentFilter(v);
+              }}
+            >
+              <SelectTrigger><SelectValue placeholder="All consent" /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Consent</SelectItem>
+                <SelectItem value="opted_in">Opted In</SelectItem>
+                <SelectItem value="unknown">Consent Unknown</SelectItem>
+                <SelectItem value="opted_out">Opted Out</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="md:col-span-2">
+            <Select
+              value={`${sortBy}:${sortOrder}`}
+              onValueChange={(v) => {
+                const [field, ord] = v.split(":");
+                setSortBy(field as typeof sortBy);
+                setSortOrder(ord as typeof sortOrder);
+              }}
+            >
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="createdAt:desc">Newest first</SelectItem>
+                <SelectItem value="createdAt:asc">Oldest first</SelectItem>
+                <SelectItem value="name:asc">Name (A-Z)</SelectItem>
+                <SelectItem value="name:desc">Name (Z-A)</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
         </div>
 
-        <Tabs
-          defaultValue="all"
-          value={activeTab}
-          onValueChange={handleTabChange}
-          className="space-y-4"
-        >
-          <TabsList>
-            <TabsTrigger value="all">All Contacts</TabsTrigger>
-            <TabsTrigger value="active">Active</TabsTrigger>
-            <TabsTrigger value="groups">Groups</TabsTrigger>
-            <TabsTrigger value="blocked">Blocked</TabsTrigger>
-          </TabsList>
+        {/* Status Tabs & Bulk Actions */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <Tabs
+            value={statusFilter}
+            onValueChange={(v) => {
+              setPage(1);
+              setStatusFilter(v);
+            }}
+          >
+            <TabsList>
+              <TabsTrigger value="all">All ({total})</TabsTrigger>
+              <TabsTrigger value="Active">Active</TabsTrigger>
+              <TabsTrigger value="Inactive">Inactive</TabsTrigger>
+              <TabsTrigger value="Blocked">Blocked</TabsTrigger>
+            </TabsList>
+          </Tabs>
 
-          <TabsContent value={activeTab} className="space-y-4">
-            <Card>
-              <CardHeader className="p-4">
-                <CardTitle>Contact List</CardTitle>
-                <CardDescription>
-                  Manage your contacts and customer information
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="p-0">
-                <Table>
-                  <TableHeader>
+          {canWrite && selectedIds.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-muted/40 px-3 py-1.5 text-xs">
+              <span className="font-medium">{selectedIds.length} selected</span>
+              <Button size="sm" variant="outline" className="h-7" onClick={() => setBulkTagOpen(true)}>
+                <Tag className="mr-1 h-3 w-3" /> Tags
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-7"
+                disabled={applyingBulk}
+                onClick={() => void handleBulkStatus({ optInStatus: "opted_in" })}
+              >
+                Opt In
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-7"
+                disabled={applyingBulk}
+                onClick={() => void handleBulkStatus({ optInStatus: "opted_out" })}
+              >
+                Opt Out
+              </Button>
+              <Button
+                size="sm"
+                variant="destructive"
+                className="h-7"
+                onClick={() =>
+                  setDeleteTargets(contacts.filter((c) => selectedIds.includes(c._id)))
+                }
+              >
+                <Trash className="mr-1 h-3 w-3" /> Delete
+              </Button>
+            </div>
+          )}
+        </div>
+
+        {error && (
+          <div
+            role="alert"
+            className="flex items-center justify-between rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive"
+          >
+            <span>{error}</span>
+            <Button size="sm" variant="outline" onClick={() => void loadContacts()}>
+              <RefreshCw className="mr-1.5 h-3.5 w-3.5" /> Retry
+            </Button>
+          </div>
+        )}
+
+        <Card>
+          <CardHeader className="p-4">
+            <CardTitle>Contact Directory</CardTitle>
+            <CardDescription>
+              Click any contact to inspect profile details, WhatsApp consent, and message history.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="p-0">
+            <div className="overflow-x-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead className="w-[44px]">
+                      <Checkbox
+                        aria-label="Select all contacts on page"
+                        checked={allOnPageSelected}
+                        onCheckedChange={(checked) =>
+                          setSelectedIds(checked === true ? contacts.map((c) => c._id) : [])
+                        }
+                      />
+                    </TableHead>
+                    <TableHead>Contact</TableHead>
+                    <TableHead>Phone</TableHead>
+                    <TableHead>Consent</TableHead>
+                    <TableHead>Tags</TableHead>
+                    <TableHead>Status</TableHead>
+                    <TableHead className="text-right">Actions</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {loading ? (
+                    Array.from({ length: 5 }).map((_, idx) => (
+                      <TableRow key={idx}>
+                        <TableCell colSpan={7}>
+                          <div className="h-9 w-full animate-pulse rounded bg-muted" />
+                        </TableCell>
+                      </TableRow>
+                    ))
+                  ) : contacts.length === 0 ? (
                     <TableRow>
-                      <TableHead className="w-[50px]">
-                        <Checkbox
-                          checked={selectAll}
-                          onCheckedChange={(checked) => {
-                            const isChecked = checked === true;
-                            setSelectAll(isChecked);
-                            if (isChecked) {
-                              setTickedContacts(
-                                getContacts?.contacts?.map(
-                                  (contact: BackendContactItem) => contact._id
-                                ) || []
-                              );
-                            } else {
-                              setTickedContacts([]);
-                            }
-                          }}
-                        />
-                         {/* <span className="ml-2">{tickedContacts.length ==0 ? "" :  tickedContacts.length}</span> */}
-                      </TableHead>
-                      <TableHead className="w-[250px]">Name</TableHead>
-                      <TableHead>Phone</TableHead>
-                      <TableHead>Tags</TableHead>
-                      <TableHead>Last Contact</TableHead>
-                      <TableHead>Conversation</TableHead>
-                      <TableHead className="text-right">Actions</TableHead>
+                      <TableCell colSpan={7} className="h-32 text-center">
+                        <div className="flex flex-col items-center gap-2">
+                          <p className="text-sm text-muted-foreground">
+                            No contacts match the current filters.
+                          </p>
+                          {canWrite && (
+                            <Button size="sm" variant="outline" onClick={openAddDialog}>
+                              <Plus className="mr-1.5 h-3.5 w-3.5" /> Add Contact
+                            </Button>
+                          )}
+                        </div>
+                      </TableCell>
                     </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {loading ? (
-                      <TableRow>
-                        <TableCell colSpan={7} className="text-center">
-                          <div className="flex justify-center w-full">
-                            <Spinner size={40} className="text-green-600" />
-                          </div>
-                        </TableCell>
-                      </TableRow>
-                    ) : getContacts?.contacts?.length === 0 ? (
-                      <TableRow>
-                        <TableCell colSpan={6} className="h-24 text-center">
-                          No contacts found.
-                        </TableCell>
-                      </TableRow>
-                    ) : (
-                      getContacts?.contacts?.map((contact: BackendContactItem) => (
-                        <TableRow key={contact._id}>
-                          <TableCell>
+                  ) : (
+                    contacts.map((contact) => {
+                      const consent = contact.whatsappOptIn?.status || "unknown";
+                      return (
+                        <TableRow
+                          key={contact._id}
+                          className="cursor-pointer hover:bg-muted/40"
+                          onClick={() => {
+                            setDetailsContactId(contact._id);
+                            setDetailsOpen(true);
+                          }}
+                        >
+                          <TableCell onClick={(e) => e.stopPropagation()}>
                             <Checkbox
-                              checked={tickedContacts.includes(contact._id)}
-                              onCheckedChange={(checked) => {
-                                if (checked) {
-                                  setTickedContacts((prev) => [
-                                    ...prev,
-                                    contact._id,
-                                  ]);
-                                } else {
-                                  setTickedContacts((prev) =>
-                                    prev.filter((id) => id !== contact._id)
-                                  );
-                                  setSelectAll(false);
-                                }
-                              }}
+                              aria-label={`Select ${contact.name}`}
+                              checked={selectedIds.includes(contact._id)}
+                              onCheckedChange={(checked) =>
+                                setSelectedIds((prev) =>
+                                  checked === true
+                                    ? [...prev, contact._id]
+                                    : prev.filter((id) => id !== contact._id)
+                                )
+                              }
                             />
                           </TableCell>
                           <TableCell className="font-medium">
-                            <div className="flex items-center gap-2">
+                            <div className="flex items-center gap-2.5">
                               <Avatar className="h-8 w-8">
                                 <AvatarImage src={contact.avatar} />
-                                <AvatarFallback>
-                                  {contact.initials}
+                                <AvatarFallback className="bg-[#00875A]/10 text-[#00875A] text-xs">
+                                  {contact.initials || contact.name.slice(0, 2).toUpperCase()}
                                 </AvatarFallback>
                               </Avatar>
                               <div>
-                                <p>{contact.name}</p>
+                                <p className="text-sm font-medium">{contact.name}</p>
                                 <p className="text-xs text-muted-foreground">
-                                  {contact.email}
+                                  {contact.email || "No email"}
                                 </p>
                               </div>
                             </div>
                           </TableCell>
-                          <TableCell>{contact.phone}</TableCell>
+                          <TableCell className="text-sm">
+                            {contact.normalizedPhone || contact.phone}
+                          </TableCell>
+                          <TableCell>
+                            <Badge
+                              variant="outline"
+                              className={
+                                consent === "opted_in"
+                                  ? "border-emerald-300 text-emerald-700"
+                                  : consent === "opted_out"
+                                    ? "border-rose-300 text-rose-700"
+                                    : ""
+                              }
+                            >
+                              {consent === "opted_in"
+                                ? "Opted In"
+                                : consent === "opted_out"
+                                  ? "Opted Out"
+                                  : "Unknown"}
+                            </Badge>
+                          </TableCell>
                           <TableCell>
                             <div className="flex flex-wrap gap-1">
-                              {contact.tags.map((tag: string) => (
-                                <Badge
-                                  key={tag}
-                                  variant="outline"
-                                  className="text-xs"
-                                >
+                              {(contact.tags || []).slice(0, 3).map((tag) => (
+                                <Badge key={tag} variant="outline" className="text-xs">
                                   {tag}
                                 </Badge>
                               ))}
+                              {(contact.tags || []).length > 3 && (
+                                <Badge variant="secondary" className="text-xs">
+                                  +{contact.tags.length - 3}
+                                </Badge>
+                              )}
                             </div>
                           </TableCell>
-                          <TableCell>{contact.lastContact}</TableCell>
                           <TableCell>
                             <Badge
+                              variant={contact.status === "Active" ? "default" : "secondary"}
                               className={
-                                contact.status === "Active"
-                                  ? "bg-green-500 hover:bg-green-600"
-                                  : "bg-amber-500 hover:bg-amber-600"
+                                contact.status === "Blocked"
+                                  ? "bg-destructive text-destructive-foreground"
+                                  : contact.status === "Active"
+                                    ? "bg-[#00875A]"
+                                    : ""
                               }
                             >
                               {contact.status}
                             </Badge>
                           </TableCell>
-                          <TableCell className="text-right">
-                            <div className="flex justify-end gap-2">
-                              <Button
-                                variant="ghost"
-                                size="icon"
-                                className="h-8 w-8"
-                              >
-                                <MessageSquare className="h-4 w-4" />
-                              </Button>
-                              <DropdownMenu>
-                                <DropdownMenuTrigger asChild>
-                                  <Button
-                                    variant="ghost"
-                                    size="icon"
-                                    className="h-8 w-8"
+                          <TableCell className="text-right" onClick={(e) => e.stopPropagation()}>
+                            <DropdownMenu>
+                              <DropdownMenuTrigger asChild>
+                                <Button variant="ghost" size="icon" className="h-8 w-8">
+                                  <MoreHorizontal className="h-4 w-4" />
+                                </Button>
+                              </DropdownMenuTrigger>
+                              <DropdownMenuContent align="end">
+                                <DropdownMenuLabel>Actions</DropdownMenuLabel>
+                                <DropdownMenuItem
+                                  onClick={() => {
+                                    setDetailsContactId(contact._id);
+                                    setDetailsOpen(true);
+                                  }}
+                                >
+                                  <Eye className="mr-2 h-4 w-4" /> View Profile
+                                </DropdownMenuItem>
+                                <DropdownMenuItem asChild>
+                                  <Link
+                                    href={`/conversations?phone=${encodeURIComponent(
+                                      contact.normalizedPhone || contact.phone
+                                    )}`}
                                   >
-                                    <MoreHorizontal className="h-4 w-4" />
-                                  </Button>
-                                </DropdownMenuTrigger>
-                                <DropdownMenuContent align="end">
-                                  <DropdownMenuLabel>Actions</DropdownMenuLabel>
-                                  <DropdownMenuSeparator />
-                                  <DropdownMenuItem
-                                    onClick={() => handleEdit(contact)}
-                                  >
-                                    <Edit className="mr-2 h-4 w-4" />
-                                    <span>Edit</span>
-                                  </DropdownMenuItem>
-                                  <DropdownMenuItem>
-                                    <Tag className="mr-2 h-4 w-4" />
-                                    <span>Manage Tags</span>
-                                  </DropdownMenuItem>
-                                  <DropdownMenuItem>
-                                    <MessageSquare className="mr-2 h-4 w-4" />
-                                    <span>Send Message</span>
-                                  </DropdownMenuItem>
-                                  <DropdownMenuSeparator />
-                                  <DropdownMenuItem className="text-destructive focus:text-destructive">
-                                    <Trash className="mr-2 h-4 w-4" />
-                                    <span
-                                      onClick={() => handleDelete(contact._id)}
+                                    <MessageSquare className="mr-2 h-4 w-4" /> Message in Inbox
+                                  </Link>
+                                </DropdownMenuItem>
+                                {canWrite && (
+                                  <>
+                                    <DropdownMenuSeparator />
+                                    <DropdownMenuItem onClick={() => openEditDialog(contact)}>
+                                      <Edit className="mr-2 h-4 w-4" /> Edit
+                                    </DropdownMenuItem>
+                                    <DropdownMenuItem
+                                      className="text-destructive focus:text-destructive"
+                                      onClick={() => setDeleteTargets([contact])}
                                     >
-                                      Delete
-                                    </span>
-                                  </DropdownMenuItem>
-                                </DropdownMenuContent>
-                              </DropdownMenu>
-                            </div>
+                                      <Trash className="mr-2 h-4 w-4" /> Delete
+                                    </DropdownMenuItem>
+                                  </>
+                                )}
+                              </DropdownMenuContent>
+                            </DropdownMenu>
                           </TableCell>
                         </TableRow>
-                      ))
-                    )}
-                  </TableBody>
-                </Table>
+                      );
+                    })
+                  )}
+                </TableBody>
+              </Table>
+            </div>
 
-                <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
-                  <DialogPortal>
-                    <ContactForm
-                      title="Edit Contact"
-                      description="Update the contact details below."
-                      contactData={selectedContact}
-                      onChange={handleInputChange}
-                      onSubmit={handleFormSubmit}
-                      onClose={handleCloseDialog}
-                      isLoading={updateContactMutation.isPending}
-                    />
-                  </DialogPortal>
-                </Dialog>
-              </CardContent>
-            </Card>
-          </TabsContent>
-        </Tabs>
+            {/* Pagination Footer */}
+            <div className="flex items-center justify-between border-t px-4 py-3 text-xs text-muted-foreground">
+              <span>
+                Page {page} of {totalPages} ({total} total contacts)
+              </span>
+              <div className="flex items-center gap-2">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={page <= 1 || loading}
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                >
+                  <ChevronLeft className="h-4 w-4" /> Prev
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={page >= totalPages || loading}
+                  onClick={() => setPage((p) => p + 1)}
+                >
+                  Next <ChevronRight className="h-4 w-4" />
+                </Button>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
       </div>
+
+      {/* Add / Edit Contact Dialog */}
+      <Dialog open={formOpen} onOpenChange={setFormOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>{editingContact ? "Edit Contact" : "Add Contact"}</DialogTitle>
+            <DialogDescription>
+              Phone numbers are normalized to E.164 format automatically.
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={(e) => void handleSaveContact(e)} className="space-y-3">
+            <div className="space-y-1">
+              <Label htmlFor="c-name">Full Name *</Label>
+              <Input
+                id="c-name"
+                required
+                value={formName}
+                onChange={(e) => setFormName(e.target.value)}
+                placeholder="Priya Sharma"
+              />
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="c-phone">Phone Number *</Label>
+              <Input
+                id="c-phone"
+                required
+                value={formPhone}
+                onChange={(e) => setFormPhone(e.target.value)}
+                placeholder="+919876543210"
+              />
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="c-email">Email</Label>
+              <Input
+                id="c-email"
+                type="email"
+                value={formEmail}
+                onChange={(e) => setFormEmail(e.target.value)}
+                placeholder="priya@company.com"
+              />
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="c-tags">Tags (comma-separated)</Label>
+              <Input
+                id="c-tags"
+                value={formTags}
+                onChange={(e) => setFormTags(e.target.value)}
+                placeholder="VIP, Newsletter"
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <Label>Status</Label>
+                <Select value={formStatus} onValueChange={(v) => setFormStatus(v as ContactStatus)}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="Active">Active</SelectItem>
+                    <SelectItem value="Inactive">Inactive</SelectItem>
+                    <SelectItem value="Blocked">Blocked</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              {!editingContact && (
+                <div className="space-y-1">
+                  <Label>WhatsApp Consent</Label>
+                  <Select value={formConsent} onValueChange={(v) => setFormConsent(v as ConsentStatus)}>
+                    <SelectTrigger><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="unknown">Unknown</SelectItem>
+                      <SelectItem value="opted_in">Opted In</SelectItem>
+                      <SelectItem value="opted_out">Opted Out</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="c-notes">Notes</Label>
+              <Textarea
+                id="c-notes"
+                rows={2}
+                value={formNotes}
+                onChange={(e) => setFormNotes(e.target.value)}
+                placeholder="Optional customer context..."
+              />
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setFormOpen(false)}>
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                disabled={savingForm}
+                className="bg-[#00875A] hover:bg-[#064E3B]"
+              >
+                {savingForm && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />}
+                {editingContact ? "Save Changes" : "Create Contact"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Delete Confirmation Dialog */}
+      <Dialog open={deleteTargets.length > 0} onOpenChange={(o) => !o && setDeleteTargets([])}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Confirm Contact Deletion</DialogTitle>
+            <DialogDescription>
+              Are you sure you want to permanently delete {deleteTargets.length} contact(s)? This cannot be undone.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setDeleteTargets([])}>
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              disabled={deleting}
+              onClick={() => void handleConfirmDelete()}
+            >
+              {deleting && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />}
+              Delete
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Bulk Tags Dialog */}
+      <Dialog open={bulkTagOpen} onOpenChange={setBulkTagOpen}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Bulk Update Tags ({selectedIds.length} contacts)</DialogTitle>
+          </DialogHeader>
+          <form onSubmit={(e) => void handleBulkTagsSubmit(e)} className="space-y-3">
+            <Select value={bulkTagMode} onValueChange={(v) => setBulkTagMode(v as "add" | "remove")}>
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="add">Add tags</SelectItem>
+                <SelectItem value="remove">Remove tags</SelectItem>
+              </SelectContent>
+            </Select>
+            <Input
+              required
+              placeholder="Comma-separated tags (e.g. Lead, Q4)"
+              value={bulkTagInput}
+              onChange={(e) => setBulkTagInput(e.target.value)}
+            />
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setBulkTagOpen(false)}>
+                Cancel
+              </Button>
+              <Button type="submit" disabled={applyingBulk} className="bg-[#00875A] hover:bg-[#064E3B]">
+                Apply
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Save Segment Dialog */}
+      <Dialog open={segmentDialogOpen} onOpenChange={setSegmentDialogOpen}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Save Filter as Segment</DialogTitle>
+            <DialogDescription>
+              Save the current search, status, tag, and consent filters for quick reuse.
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={(e) => void handleSaveSegment(e)} className="space-y-3">
+            <Input
+              required
+              placeholder="e.g. Opted-in VIPs"
+              value={segmentName}
+              onChange={(e) => setSegmentName(e.target.value)}
+            />
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setSegmentDialogOpen(false)}>
+                Cancel
+              </Button>
+              <Button type="submit" disabled={savingSegment} className="bg-[#00875A] hover:bg-[#064E3B]">
+                Save Segment
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <ImportContactsDialog
+        open={importOpen}
+        onOpenChange={setImportOpen}
+        onImported={() => void loadContacts()}
+      />
+
+      <ContactDetailsSheet
+        contactId={detailsContactId}
+        open={detailsOpen}
+        onOpenChange={setDetailsOpen}
+        canWrite={canWrite}
+        onEdit={openEditDialog}
+        onDelete={(c) => setDeleteTargets([c])}
+        onUpdated={() => void loadContacts()}
+      />
     </div>
   );
 }
