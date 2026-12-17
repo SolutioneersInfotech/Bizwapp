@@ -99,7 +99,8 @@ export default function ClientLayout({
     ].includes(pathname) &&
     !pathname.startsWith("/tools") &&
     !pathname.startsWith("/auth") &&
-    !pathname.startsWith("/workspaces/invite");
+    !pathname.startsWith("/workspaces/invite") &&
+    !pathname.startsWith("/whatsapp/callback");
 
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [newChatDialogOpen, setNewChatDialogOpen] = useState(false);

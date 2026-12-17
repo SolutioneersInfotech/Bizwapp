@@ -26,6 +26,11 @@ import useSendWhatsAppMessage from "@/hooks/api/useSendWhatsAppMessage ";
 import { type Socket } from "socket.io-client";
 import { createAuthenticatedSocket } from "@/lib/socket";
 import { useWorkspace } from "@/contexts/WorkspaceContext";
+import {
+  getMessageDeliveryInfo,
+  isMessagingWindowOpenFromMessages,
+} from "@/lib/whatsapp-accounts";
+import Link from "next/link";
 
 import {
   Archive,
@@ -145,7 +150,13 @@ const ChatWindow: React.FC<ChatWindowProps> = ({
     }
   }, []);
 
-  const { activeWorkspaceId, canWrite } = useWorkspace();
+  const {
+    activeWorkspaceId,
+    whatsappAccounts,
+    selectedPhoneNumberId,
+    setSelectedPhoneNumberId,
+    canWrite,
+  } = useWorkspace();
 
   useEffect(() => {
     if (!userId) return;
@@ -204,29 +215,47 @@ const ChatWindow: React.FC<ChatWindowProps> = ({
 
   const { mutate, isLoading, data } = useSendWhatsAppMessage();
 
-  const handleSendMessage = async () => {
-    if (!selectedContact || !newMessage.trim()) return;
+  const isWindowOpen = useMemo(
+    () => isMessagingWindowOpenFromMessages(sortedMessages),
+    [sortedMessages],
+  );
 
-    const messageToSend = {
-      message: newMessage,
-      name: "user", // or however you identify the sender
+  const sendTextPayload = (textToSend: string) => {
+    if (!selectedContact || !textToSend.trim() || !canWrite) return;
+    const optimistic = {
+      message: textToSend,
+      name: "user",
       timestamp: new Date().toISOString(),
       direction: "outbound",
+      deliveryStatus: "sent",
     };
-    setMessage((prev) => [...prev, messageToSend]);
-    setNewMessage("");
-    mutate({
-      userId: userId,
-      contacts: [
-        {
-          phoneNumber: selectedPhone,
-          name: selectedName,
+    setMessage((prev: any[]) => [...(prev || []), optimistic]);
+    mutate(
+      {
+        userId: userId,
+        contacts: [{ phoneNumber: selectedPhone, name: selectedName }],
+        message: textToSend,
+        ...(selectedPhoneNumberId ? { phoneNumberId: selectedPhoneNumberId } : {}),
+      },
+      {
+        onError: (err: any) => {
+          setMessage((prev: any[]) =>
+            (prev || []).map((m, idx, arr) =>
+              idx === arr.length - 1 && m.message === textToSend
+                ? { ...m, deliveryStatus: "failed", errorMessage: err?.message || "Send failed" }
+                : m,
+            ),
+          );
         },
-      ],
-      message: newMessage,
-    });
+      },
+    );
+  };
 
+  const handleSendMessage = async () => {
+    if (!selectedContact || !newMessage.trim() || !canWrite || !isWindowOpen) return;
+    const textToSend = newMessage;
     setNewMessage("");
+    sendTextPayload(textToSend);
   };
 
   const handleDocumentUpload = () => {
@@ -269,7 +298,21 @@ const ChatWindow: React.FC<ChatWindowProps> = ({
                 </p>
               </div>
             </div>
-            <div className="flex items-center gap-1">
+            <div className="flex items-center gap-2">
+              {whatsappAccounts.length > 0 && (
+                <select
+                  aria-label="Sending WhatsApp number"
+                  value={selectedPhoneNumberId || ""}
+                  onChange={(e) => setSelectedPhoneNumberId(e.target.value || null)}
+                  className="hidden sm:block h-8 rounded-lg border border-input bg-background px-2 text-xs"
+                >
+                  {whatsappAccounts.map((acc) => (
+                    <option key={acc.id} value={acc.phoneNumberId}>
+                      {acc.displayPhoneNumber || acc.phoneNumberId}
+                    </option>
+                  ))}
+                </select>
+              )}
               {showMessageSearch && (
                 <Input
                   value={messageSearch}
@@ -378,19 +421,30 @@ const ChatWindow: React.FC<ChatWindowProps> = ({
                             }
                           )}
                         </span>
-                        {msg.direction === "outbound" && (
-                          <span>
-                            {msg.status === "sent" && (
-                              <Check className="h-3 w-3" />
-                            )}
-                            {msg.status === "delivered" && (
-                              <Check className="h-3 w-3" />
-                            )}
-                            {msg.status === "read" && (
-                              <CheckCircle className="h-3 w-3" />
-                            )}
-                          </span>
-                        )}
+                        {msg.direction === "outbound" && (() => {
+                          const info = getMessageDeliveryInfo(msg);
+                          return (
+                            <span className="inline-flex items-center gap-1">
+                              {info.status === "sent" && <Check className="h-3 w-3" />}
+                              {info.status === "delivered" && <Check className="h-3 w-3" />}
+                              {info.status === "read" && <CheckCircle className="h-3 w-3 text-emerald-300" />}
+                              {info.isFailed && (
+                                <span className="inline-flex items-center gap-1 text-rose-200">
+                                  <span>Failed</span>
+                                  {canWrite && (
+                                    <button
+                                      type="button"
+                                      onClick={() => sendTextPayload(msg.message)}
+                                      className="underline font-semibold hover:text-white"
+                                    >
+                                      Retry
+                                    </button>
+                                  )}
+                                </span>
+                              )}
+                            </span>
+                          );
+                        })()}
                       </div>
                     </div>
                   </div>
@@ -401,7 +455,24 @@ const ChatWindow: React.FC<ChatWindowProps> = ({
           </div>
 
           {/* Message Input */}
-          <div className="border-t px-4 py-3 relative sticky bottom-0 bg-background">
+          <div className="border-t px-4 py-3 relative sticky bottom-0 bg-background space-y-2">
+            {!canWrite ? (
+              <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                Read-only workspace role: you can view conversations but cannot send messages.
+              </div>
+            ) : !isWindowOpen ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                <span>
+                  24-hour customer service window is closed. Send an approved template to re-engage.
+                </span>
+                <Link
+                  href="/templates"
+                  className="font-semibold text-[#064E3B] underline hover:text-[#00875A]"
+                >
+                  Open Approved Templates &rarr;
+                </Link>
+              </div>
+            ) : null}
             <div className="flex items-center gap-2">
               <Button
                 variant="ghost"

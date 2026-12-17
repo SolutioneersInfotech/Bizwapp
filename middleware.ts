@@ -17,6 +17,7 @@ const EXACT_PUBLIC_PATHS = new Set([
   "/auth/callback",
   "/auth/link-account",
   "/workspaces/invite",
+  "/whatsapp/callback",
   "/meta/callback",
 ]);
 

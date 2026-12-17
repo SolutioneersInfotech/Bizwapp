@@ -8,14 +8,20 @@ type SendMessageParams = {
     name: string;
   }[];
   message: string;
+  phoneNumberId?: string;
 };
 
 const useSendWhatsAppMessage = () => {
   return useMutation<any, Error, SendMessageParams>({
-    mutationFn: async ({ contacts, message, userId }: SendMessageParams) => {
+    mutationFn: async ({ contacts, message, userId, phoneNumberId }: SendMessageParams) => {
       return apiFetch("/api/auth/SendingBulkContacts", {
         method: "POST",
-        body: JSON.stringify({ contacts, message, userId }),
+        body: JSON.stringify({
+          contacts,
+          message,
+          userId,
+          ...(phoneNumberId ? { phoneNumberId } : {}),
+        }),
       });
     },
   });

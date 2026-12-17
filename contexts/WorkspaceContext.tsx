@@ -15,12 +15,20 @@ import {
   getActiveWorkspaceId,
   setActiveWorkspaceId,
 } from "@/lib/workspace";
+import {
+  type WhatsAppAccountSummary,
+  fetchWhatsAppAccounts,
+} from "@/lib/whatsapp-accounts";
 
 interface WorkspaceContextType {
   workspaces: WorkspaceSummary[];
   activeWorkspace: WorkspaceSummary | null;
   activeWorkspaceId: string | null;
   activeRole: WorkspaceRole | null;
+  whatsappAccounts: WhatsAppAccountSummary[];
+  selectedPhoneNumberId: string | null;
+  setSelectedPhoneNumberId: (phoneNumberId: string | null) => void;
+  refreshWhatsAppAccounts: () => Promise<void>;
   workspaceEpoch: number;
   isLoading: boolean;
   error: string | null;
@@ -42,16 +50,41 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   const [activeWorkspaceIdState, setActiveWorkspaceIdState] = useState<string | null>(() =>
     getActiveWorkspaceId(),
   );
+  const [whatsappAccounts, setWhatsappAccounts] = useState<WhatsAppAccountSummary[]>([]);
+  const [selectedPhoneNumberId, setSelectedPhoneNumberId] = useState<string | null>(null);
   const [workspaceEpoch, setWorkspaceEpoch] = useState(0);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const resetClientCaches = useCallback(() => {
     clearWorkspaceClientCaches();
+    setWhatsappAccounts([]);
+    setSelectedPhoneNumberId(null);
     void queryClient.cancelQueries();
     queryClient.clear();
     setWorkspaceEpoch((e) => e + 1);
   }, [queryClient]);
+
+  const refreshWhatsAppAccounts = useCallback(async () => {
+    if (!isAuthenticated) {
+      setWhatsappAccounts([]);
+      setSelectedPhoneNumberId(null);
+      return;
+    }
+    try {
+      const accounts = await fetchWhatsAppAccounts();
+      setWhatsappAccounts(accounts);
+      const defaultAcc = accounts.find((a) => a.isDefault) || accounts[0] || null;
+      setSelectedPhoneNumberId((prev) =>
+        prev && accounts.some((a) => a.phoneNumberId === prev)
+          ? prev
+          : defaultAcc?.phoneNumberId || null,
+      );
+    } catch {
+      setWhatsappAccounts([]);
+      setSelectedPhoneNumberId(null);
+    }
+  }, [isAuthenticated]);
 
   const refreshWorkspaces = useCallback(async () => {
     if (!isAuthenticated) {
@@ -78,6 +111,9 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
 
       setActiveWorkspaceId(nextId);
       setActiveWorkspaceIdState(nextId);
+      if (nextId) {
+        void refreshWhatsAppAccounts();
+      }
     } catch (err: any) {
       setError(err?.message || "Failed to load workspaces");
     } finally {
@@ -151,6 +187,10 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         activeWorkspace,
         activeWorkspaceId: activeWorkspace?.id || activeWorkspaceIdState,
         activeRole,
+        whatsappAccounts,
+        selectedPhoneNumberId,
+        setSelectedPhoneNumberId,
+        refreshWhatsAppAccounts,
         workspaceEpoch,
         isLoading,
         error,

@@ -4,6 +4,7 @@ import type React from "react";
 import { createContext, useContext, useState, useEffect } from "react";
 import type { Message, Contact } from "@/lib/types";
 import { useAuth } from "./AuthContext";
+import { useWorkspace } from "./WorkspaceContext";
 import { apiFetch } from "@/lib/api";
 import { useToast } from "@/hooks/use-toast";
 
@@ -25,6 +26,7 @@ export const MessageProvider = ({ children }: { children: React.ReactNode }) => 
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [currentContact, setCurrentContact] = useState<Contact | null>(null);
   const { authConfig, user } = useAuth();
+  const { selectedPhoneNumberId } = useWorkspace();
   const { toast } = useToast();
 
   useEffect(() => {
@@ -152,7 +154,12 @@ export const MessageProvider = ({ children }: { children: React.ReactNode }) => 
     try {
       await apiFetch("/api/auth/send-template", {
         method: "POST",
-        body: JSON.stringify({ to, templateName, components }),
+        body: JSON.stringify({
+          to,
+          templateName,
+          components,
+          ...(selectedPhoneNumberId ? { phoneNumberId: selectedPhoneNumberId } : {}),
+        }),
       });
 
       const newMessage: Message = {

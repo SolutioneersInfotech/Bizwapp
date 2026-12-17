@@ -23,6 +23,7 @@ const NON_CRM_EXACT = new Set([
   "/auth/callback",
   "/auth/link-account",
   "/workspaces/invite",
+  "/whatsapp/callback",
   "/meta/callback",
 ]);
 
