@@ -48,6 +48,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
 
   const resetClientCaches = useCallback(() => {
     clearWorkspaceClientCaches();
+    void queryClient.cancelQueries();
     queryClient.clear();
     setWorkspaceEpoch((e) => e + 1);
   }, [queryClient]);
