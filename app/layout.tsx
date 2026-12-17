@@ -4,6 +4,7 @@ import { Inter, Plus_Jakarta_Sans } from "next/font/google";
 import "./globals.css";
 import { ThemeProvider } from "@/components/theme-provider";
 import { AuthProvider } from "@/contexts/AuthContext";
+import { WorkspaceProvider } from "@/contexts/WorkspaceContext";
 import { Toaster } from "@/components/ui/toaster";
 import { Providers } from "./providers";
 import { AppShellProviders } from "@/components/AppShellProviders";
@@ -68,7 +69,9 @@ export default function RootLayout({
         >
           <AuthProvider>
             <Providers>
-              <AppShellProviders>{children}</AppShellProviders>
+              <WorkspaceProvider>
+                <AppShellProviders>{children}</AppShellProviders>
+              </WorkspaceProvider>
               <Toaster />
             </Providers>
           </AuthProvider>

@@ -12,6 +12,7 @@ import {
   Bell,
   HelpCircle,
   Zap,
+  Building2,
 } from "lucide-react";
 
 import {
@@ -41,6 +42,8 @@ import CreateTemplateModal from "@/app/templates/create-template-modal";
 import useSendWhatsAppMessage from "@/hooks/api/useSendWhatsAppMessage ";
 import { useToast } from "@/hooks/use-toast";
 import Image from "next/image";
+import { WorkspaceSwitcher } from "./WorkspaceSwitcher";
+import { useWorkspace } from "@/contexts/WorkspaceContext";
 
 
 // Menu items
@@ -82,11 +85,16 @@ const mainMenuItems = [
     icon: Settings,
     url: "/settings",
   },
+  {
+    title: "Workspace & Team",
+    icon: Building2,
+    url: "/settings/workspace",
+  },
 ];
 
 export function AppSidebar() {
-  // const { state } = useSidebar()
   const pathname = usePathname(); // Get current route
+  const { canWrite, activeRole } = useWorkspace();
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [newChatDialogOpen, setNewChatDialogOpen] = useState(false);
   const [newChatPhone, setNewChatPhone] = useState("");
@@ -238,6 +246,7 @@ export function AppSidebar() {
                     />
           <span className="text-xl font-semibold text-green-800">BizWapp</span>
         </div>
+        <WorkspaceSwitcher />
         {/* <div className="relative">
           <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
           <Input
@@ -283,6 +292,7 @@ export function AppSidebar() {
           </SidebarGroupContent>
         </SidebarGroup>
         <SidebarSeparator />
+        {canWrite ? (
         <SidebarGroup>
           <SidebarGroupLabel>Quick Actions</SidebarGroupLabel>
           <SidebarGroupContent>
@@ -338,6 +348,16 @@ export function AppSidebar() {
             </div>
           </SidebarGroupContent>
         </SidebarGroup>
+        ) : (
+          <SidebarGroup>
+            <SidebarGroupLabel>Permissions</SidebarGroupLabel>
+            <SidebarGroupContent>
+              <p className="px-3 py-1.5 text-xs text-muted-foreground">
+                Read-only access ({activeRole || "viewer"})
+              </p>
+            </SidebarGroupContent>
+          </SidebarGroup>
+        )}
       </SidebarContent>
       <SidebarFooter className="p-4">
         <div className="flex flex-col gap-2">

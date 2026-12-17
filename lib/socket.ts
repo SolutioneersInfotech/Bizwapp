@@ -1,15 +1,17 @@
 import { io, type Socket } from "socket.io-client";
 import { SOCKET_URL } from "@/lib/config";
 import { refreshOidcSession } from "@/lib/api";
+import { getActiveWorkspaceId } from "@/lib/workspace";
 
 export interface AuthenticatedSocketOptions {
+  workspaceId?: string | null;
   onSessionExpired?: () => void;
 }
 
 /**
  * Creates a Socket.IO client authenticated via HttpOnly session cookies
- * (withCredentials: true) or a legacy HS256 token if present.
- * OIDC tokens are never read from browser JavaScript or localStorage.
+ * (withCredentials: true) or a legacy HS256 token if present, and propagates
+ * the authorized workspaceId. OIDC tokens are never read from browser JS.
  */
 export function createAuthenticatedSocket(
   userId: string,
@@ -17,10 +19,15 @@ export function createAuthenticatedSocket(
 ): Socket {
   const legacyToken =
     typeof window !== "undefined" ? localStorage.getItem("token") : null;
+  const workspaceId = options.workspaceId ?? getActiveWorkspaceId();
+
+  const authPayload: Record<string, string> = {};
+  if (legacyToken) authPayload.token = legacyToken;
+  if (workspaceId) authPayload.workspaceId = workspaceId;
 
   const socket = io(SOCKET_URL, {
     withCredentials: true,
-    auth: legacyToken ? { token: legacyToken } : undefined,
+    auth: Object.keys(authPayload).length > 0 ? authPayload : undefined,
     transports: ["websocket", "polling"],
   });
 
@@ -29,6 +36,9 @@ export function createAuthenticatedSocket(
   socket.on("connect", () => {
     attemptedRefresh = false;
     socket.emit("join", userId);
+    if (workspaceId) {
+      socket.emit("join", `workspace:${workspaceId}`);
+    }
   });
 
   socket.on("session_expired", async () => {

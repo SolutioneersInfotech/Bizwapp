@@ -16,6 +16,7 @@ const EXACT_PUBLIC_PATHS = new Set([
   "/manifest.json",
   "/auth/callback",
   "/auth/link-account",
+  "/workspaces/invite",
   "/meta/callback",
 ]);
 

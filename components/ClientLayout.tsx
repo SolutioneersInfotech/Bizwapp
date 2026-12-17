@@ -98,7 +98,8 @@ export default function ClientLayout({
       "/forgot-password/reset-password",
     ].includes(pathname) &&
     !pathname.startsWith("/tools") &&
-    !pathname.startsWith("/auth");
+    !pathname.startsWith("/auth") &&
+    !pathname.startsWith("/workspaces/invite");
 
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [newChatDialogOpen, setNewChatDialogOpen] = useState(false);

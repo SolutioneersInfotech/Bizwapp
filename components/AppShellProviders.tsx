@@ -8,6 +8,7 @@ import { AnalyticsProvider } from "@/contexts/AnalyticsContext";
 import { SidebarProvider } from "@/app/SidebarContext";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import ClientLayout from "@/components/ClientLayout";
+import { useWorkspace } from "@/contexts/WorkspaceContext";
 
 const NON_CRM_EXACT = new Set([
   "/",
@@ -20,11 +21,15 @@ const NON_CRM_EXACT = new Set([
   "/data-deletion",
   "/help-support",
   "/auth/callback",
+  "/auth/link-account",
+  "/workspaces/invite",
   "/meta/callback",
 ]);
 
 export function AppShellProviders({ children }: { children: React.ReactNode }) {
   const pathname = usePathname() || "/";
+  const { activeWorkspaceId, workspaceEpoch } = useWorkspace();
+
   const isNonCrmRoute =
     NON_CRM_EXACT.has(pathname) || pathname.startsWith("/tools/");
 
@@ -32,8 +37,10 @@ export function AppShellProviders({ children }: { children: React.ReactNode }) {
     return <>{children}</>;
   }
 
+  const workspaceKey = `${activeWorkspaceId || "default"}:${workspaceEpoch}`;
+
   return (
-    <MessageProvider>
+    <MessageProvider key={workspaceKey}>
       <TemplateProvider>
         <AnalyticsProvider>
           <TooltipProvider>

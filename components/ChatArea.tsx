@@ -25,6 +25,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import useSendWhatsAppMessage from "@/hooks/api/useSendWhatsAppMessage ";
 import { type Socket } from "socket.io-client";
 import { createAuthenticatedSocket } from "@/lib/socket";
+import { useWorkspace } from "@/contexts/WorkspaceContext";
 
 import {
   Archive,
@@ -144,10 +145,13 @@ const ChatWindow: React.FC<ChatWindowProps> = ({
     }
   }, []);
 
+  const { activeWorkspaceId, canWrite } = useWorkspace();
+
   useEffect(() => {
     if (!userId) return;
 
     const socket = createAuthenticatedSocket(userId, {
+      workspaceId: activeWorkspaceId,
       onSessionExpired: () => {
         if (typeof window !== "undefined") {
           window.location.assign("/login?error=expired_session");
@@ -166,7 +170,7 @@ const ChatWindow: React.FC<ChatWindowProps> = ({
       socket.disconnect();
       socketRef.current = null;
     };
-  }, [userId, setMessage]);
+  }, [userId, activeWorkspaceId, setMessage]);
 
   const sortedMessages = useMemo(() => {
     const list = Array.isArray(message) ? message : Array.isArray(messages) ? messages : [];

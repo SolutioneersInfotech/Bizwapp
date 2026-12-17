@@ -4,6 +4,7 @@ import type React from "react";
 import { createContext, useContext, useState, useEffect, useCallback } from "react";
 import type { AuthConfig } from "@/lib/types";
 import { apiFetch, setAuthToken } from "@/lib/api";
+import { clearWorkspaceClientCaches, setActiveWorkspaceId } from "@/lib/workspace";
 import { useToast } from "@/hooks/use-toast";
 
 export interface AppUser {
@@ -195,6 +196,8 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       localStorage.removeItem("whatsapp_auth");
       localStorage.removeItem("user");
       localStorage.removeItem("token");
+      setActiveWorkspaceId(null);
+      clearWorkspaceClientCaches();
       setAuthToken("");
       setAuthConfig(null);
       setUser(null);

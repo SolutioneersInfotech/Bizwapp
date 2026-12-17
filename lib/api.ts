@@ -1,5 +1,6 @@
 import axios from "axios";
 import { API_BASE_URL, apiUrl } from "./config";
+import { getActiveWorkspaceId, setActiveWorkspaceId } from "./workspace";
 
 export const backendApi = axios.create({
   baseURL: API_BASE_URL,
@@ -14,6 +15,10 @@ backendApi.interceptors.request.use((config) => {
     const token = localStorage.getItem("token");
     if (token && !config.headers.Authorization) {
       config.headers.Authorization = `Bearer ${token}`;
+    }
+    const workspaceId = getActiveWorkspaceId();
+    if (workspaceId && !config.headers["x-workspace-id"]) {
+      config.headers["x-workspace-id"] = workspaceId;
     }
   }
   return config;
@@ -50,6 +55,10 @@ export async function apiFetch<T = any>(
   if (token && !headers.has("Authorization")) {
     headers.set("Authorization", `Bearer ${token}`);
   }
+  const workspaceId = getActiveWorkspaceId();
+  if (workspaceId && !headers.has("x-workspace-id")) {
+    headers.set("x-workspace-id", workspaceId);
+  }
 
   const response = await fetch(apiUrl(path), {
     ...options,
@@ -72,6 +81,12 @@ export async function apiFetch<T = any>(
       errorCode = errData.code;
     } catch {
       // ignore non-JSON error body
+    }
+    if (response.status === 403 && errorCode === "workspace_access_denied") {
+      setActiveWorkspaceId(null);
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("bw:workspace-access-denied"));
+      }
     }
     const err = new Error(errorMessage) as Error & { status?: number; code?: string };
     err.status = response.status;
