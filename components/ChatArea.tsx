@@ -23,8 +23,8 @@ import {
 import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import useSendWhatsAppMessage from "@/hooks/api/useSendWhatsAppMessage ";
-import { io, type Socket } from "socket.io-client";
-import { SOCKET_URL } from "@/lib/config";
+import { type Socket } from "socket.io-client";
+import { createAuthenticatedSocket } from "@/lib/socket";
 
 import {
   Archive,
@@ -146,18 +146,15 @@ const ChatWindow: React.FC<ChatWindowProps> = ({
 
   useEffect(() => {
     if (!userId) return;
-    const token = typeof window !== "undefined" ? localStorage.getItem("token") : null;
 
-    const socket = io(SOCKET_URL, {
-      withCredentials: true,
-      auth: token ? { token } : undefined,
-      transports: ["websocket", "polling"],
+    const socket = createAuthenticatedSocket(userId, {
+      onSessionExpired: () => {
+        if (typeof window !== "undefined") {
+          window.location.assign("/login?error=expired_session");
+        }
+      },
     });
     socketRef.current = socket;
-
-    socket.on("connect", () => {
-      socket.emit("join", userId);
-    });
 
     socket.on("newMessage", (msg) => {
       if (selectedPhoneRef.current && msg.phoneNumber === selectedPhoneRef.current) {

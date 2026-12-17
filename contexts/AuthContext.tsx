@@ -13,15 +13,19 @@ export interface AppUser {
   email: string;
   phone?: string;
   avatar?: string;
+  authProvider?: string;
+  authServiceSubLinked?: boolean;
 }
 
 interface AuthContextType {
   isAuthenticated: boolean;
   user: AppUser | null;
   authConfig: AuthConfig | null;
+  authErrorCode: string | null;
   isLoading: boolean;
   login: (config: AuthConfig) => Promise<void>;
   setSession: (user: AppUser, token?: string) => void;
+  refreshSession: () => Promise<void>;
   logout: () => Promise<void>;
   updateConfig: (config: Partial<AuthConfig>) => void;
 }
@@ -32,8 +36,87 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
   const [user, setUser] = useState<AppUser | null>(null);
   const [authConfig, setAuthConfig] = useState<AuthConfig | null>(null);
+  const [authErrorCode, setAuthErrorCode] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const { toast } = useToast();
+
+  const verifySession = useCallback(async (isMounted: () => boolean = () => true) => {
+    const savedToken =
+      typeof window !== "undefined" ? localStorage.getItem("token") : null;
+    if (savedToken) {
+      setAuthToken(savedToken);
+    }
+
+    try {
+      setAuthErrorCode(null);
+      const oidcRes = await fetch("/api/oidc/session", {
+        credentials: "include",
+        cache: "no-store",
+      });
+      if (oidcRes.ok) {
+        const oidcData = (await oidcRes.json()) as {
+          authenticated?: boolean;
+          user?: AppUser;
+        };
+        if (oidcData?.authenticated) {
+          // Resolve canonical MongoDB user profile from backend using HttpOnly cookie
+          try {
+            const backendRes = await apiFetch<{ user: AppUser }>("/api/auth/me");
+            if (isMounted() && backendRes?.user) {
+              setUser(backendRes.user);
+              setIsAuthenticated(true);
+              localStorage.setItem("user", JSON.stringify(backendRes.user));
+              return;
+            }
+          } catch (err: any) {
+            if (err?.code === "social_link_required" || err?.code === "email_not_verified") {
+              if (isMounted()) {
+                setAuthErrorCode(err.code);
+                setUser(null);
+                setIsAuthenticated(false);
+              }
+              if (
+                err.code === "social_link_required" &&
+                typeof window !== "undefined" &&
+                !window.location.pathname.startsWith("/auth/link-account") &&
+                !window.location.pathname.startsWith("/login")
+              ) {
+                window.location.assign("/auth/link-account?reason=social_link_required");
+              }
+              return;
+            }
+            throw err;
+          }
+        }
+      }
+
+      // Fall back to legacy email/password/Google session when a token or user hint exists
+      if (savedToken || localStorage.getItem("user")) {
+        const res = await apiFetch<{ user: AppUser }>("/api/auth/me");
+        if (isMounted() && res?.user) {
+          setUser(res.user);
+          setIsAuthenticated(true);
+          localStorage.setItem("user", JSON.stringify(res.user));
+          return;
+        }
+      }
+
+      if (isMounted()) {
+        setUser(null);
+        setIsAuthenticated(false);
+      }
+    } catch {
+      if (isMounted()) {
+        setUser(null);
+        setIsAuthenticated(false);
+        localStorage.removeItem("user");
+        localStorage.removeItem("token");
+        setAuthToken("");
+      }
+    } finally {
+      if (isMounted()) setIsLoading(false);
+    }
+  }, []);
 
   // Verify session with backend rather than trusting client storage alone
   useEffect(() => {
@@ -49,64 +132,17 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       }
     }
 
-    const savedToken = localStorage.getItem("token");
-    if (savedToken) {
-      setAuthToken(savedToken);
-    }
-
-    const verifySession = async () => {
-      try {
-        const oidcRes = await fetch("/api/oidc/session", {
-          credentials: "include",
-          cache: "no-store",
-        });
-        if (oidcRes.ok) {
-          const oidcData = (await oidcRes.json()) as {
-            authenticated?: boolean;
-            user?: AppUser;
-          };
-          if (active && oidcData?.authenticated && oidcData.user) {
-            setUser(oidcData.user);
-            setIsAuthenticated(true);
-            localStorage.setItem("user", JSON.stringify(oidcData.user));
-            return;
-          }
-        }
-
-        // Fall back to legacy email/password/Google session when a token or user hint exists
-        if (savedToken || localStorage.getItem("user")) {
-          const res = await apiFetch<{ user: AppUser }>("/api/auth/me");
-          if (active && res?.user) {
-            setUser(res.user);
-            setIsAuthenticated(true);
-            localStorage.setItem("user", JSON.stringify(res.user));
-            return;
-          }
-        }
-
-        if (active) {
-          setUser(null);
-          setIsAuthenticated(false);
-        }
-      } catch {
-        if (active) {
-          setUser(null);
-          setIsAuthenticated(false);
-          localStorage.removeItem("user");
-          localStorage.removeItem("token");
-          setAuthToken("");
-        }
-      } finally {
-        if (active) setIsLoading(false);
-      }
-    };
-
-    void verifySession();
+    void verifySession(() => active);
 
     return () => {
       active = false;
     };
-  }, []);
+  }, [verifySession]);
+
+  const refreshSession = useCallback(async () => {
+    setIsLoading(true);
+    await verifySession(() => true);
+  }, [verifySession]);
 
   const setSession = useCallback((nextUser: AppUser, token?: string) => {
     localStorage.setItem("user", JSON.stringify(nextUser));
@@ -191,9 +227,11 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         isAuthenticated,
         user,
         authConfig,
+        authErrorCode,
         isLoading,
         login,
         setSession,
+        refreshSession,
         logout,
         updateConfig,
       }}

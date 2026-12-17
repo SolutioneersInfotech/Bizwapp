@@ -22,7 +22,7 @@ backendApi.interceptors.request.use((config) => {
 let refreshInFlight: Promise<boolean> | null = null;
 
 /** Refreshes the HttpOnly OIDC session via the same-origin BFF (single-flight). */
-function refreshOidcSession(): Promise<boolean> {
+export function refreshOidcSession(): Promise<boolean> {
   if (typeof window === "undefined") return Promise.resolve(false);
   if (!refreshInFlight) {
     refreshInFlight = fetch("/api/oidc/session", { cache: "no-store", credentials: "include" })
@@ -65,13 +65,18 @@ export async function apiFetch<T = any>(
 
   if (!response.ok) {
     let errorMessage = `Request failed (${response.status})`;
+    let errorCode: string | undefined;
     try {
       const errData = await response.json();
       errorMessage = errData.message || errData.error || errorMessage;
+      errorCode = errData.code;
     } catch {
       // ignore non-JSON error body
     }
-    throw new Error(errorMessage);
+    const err = new Error(errorMessage) as Error & { status?: number; code?: string };
+    err.status = response.status;
+    if (errorCode) err.code = errorCode;
+    throw err;
   }
 
   return response.json();

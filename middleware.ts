@@ -15,6 +15,7 @@ const EXACT_PUBLIC_PATHS = new Set([
   "/favicon.ico",
   "/manifest.json",
   "/auth/callback",
+  "/auth/link-account",
   "/meta/callback",
 ]);
 

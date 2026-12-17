@@ -20,7 +20,7 @@ export function oidcConfig() {
     issuer,
     clientId: process.env.AUTH_CLIENT_ID || "",
     clientSecret: process.env.AUTH_CLIENT_SECRET || "",
-    audience: process.env.AUTH_AUDIENCE || "https://api.bizwapp.solutioneers.internal",
+    audience: process.env.AUTH_AUDIENCE || "https://api.bizwapp.com",
     redirectUri: process.env.AUTH_REDIRECT_URI || "",
     postLogoutRedirectUri: process.env.AUTH_POST_LOGOUT_REDIRECT_URI || "",
     cookieDomain: process.env.AUTH_COOKIE_DOMAIN || undefined,

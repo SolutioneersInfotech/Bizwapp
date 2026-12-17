@@ -62,7 +62,20 @@ export function mapAuthErrorParam(errorCode: string | null): string {
     case "expired_session":
       return "Your session expired. Please sign in again.";
     case "social_link_required":
-      return "An account with this email already exists. Sign in with your password first, then link this provider.";
+      return "An account with this email already exists. Sign in with your existing method first, then link your Solutioneers account.";
+    case "reauth_required":
+      return "For your security, please sign in again with your existing account before linking.";
+    case "oidc_reauth_required":
+      return "Please re-authenticate with Solutioneers before linking your account.";
+    case "email_mismatch":
+      return "Your Solutioneers account email does not match your signed-in BizWapp account.";
+    case "email_not_verified":
+      return "Your email address must be verified before linking or signing in.";
+    case "link_token_replayed":
+      return "This linking session was already used. Please re-authenticate and try again.";
+    case "sub_already_in_use":
+    case "already_linked_different_sub":
+      return "This Solutioneers identity is already linked to another BizWapp account.";
     case "invalid_state":
       return "The sign-in request expired or was invalid. Please try again.";
     case "provider_unavailable":

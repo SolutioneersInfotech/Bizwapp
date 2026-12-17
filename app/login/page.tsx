@@ -93,10 +93,21 @@ function LoginFormInner() {
       {error && (
         <div
           role="alert"
-          className="flex items-start gap-2.5 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700"
+          className="flex flex-col gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700"
         >
-          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-          <span>{error}</span>
+          <div className="flex items-start gap-2.5">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>{error}</span>
+          </div>
+          {(searchParams?.get("error") === "social_link_required" ||
+            searchParams?.get("error") === "account_link_required") && (
+            <Link
+              href="/auth/link-account"
+              className="ml-6 text-xs font-semibold text-[#064E3B] underline hover:text-[#00875A]"
+            >
+              Link your existing BizWapp account &rarr;
+            </Link>
+          )}
         </div>
       )}
 

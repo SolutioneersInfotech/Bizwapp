@@ -1,0 +1,111 @@
+import { describe, it, beforeEach, afterEach } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import {
+  oidcConfig,
+  isOidcConfigured,
+  signPayload,
+  verifyPayload,
+  sessionCookieOptions,
+  safeReturnTo,
+  claimsToUser,
+  pkceChallenge,
+} from "../lib/server/oidc.ts";
+
+describe("B02-B Frontend OIDC & Auth Integration", () => {
+  const origEnv = { ...process.env };
+
+  beforeEach(() => {
+    process.env.AUTH_ISSUER = "https://auth.solutioneers.in";
+    process.env.AUTH_CLIENT_ID = "bizwapp-web";
+    process.env.AUTH_REDIRECT_URI = "https://www.bizwapp.com/api/oidc/callback";
+    process.env.AUTH_SESSION_SECRET = "a".repeat(48);
+    delete process.env.AUTH_AUDIENCE;
+    delete process.env.AUTH_APPLE_ENABLED;
+    delete process.env.AUTH_COOKIE_DOMAIN;
+  });
+
+  afterEach(() => {
+    process.env = { ...origEnv };
+  });
+
+  it("enforces secure OIDC defaults (audience, Apple disabled, HttpOnly cookies, domain)", () => {
+    const cfg = oidcConfig();
+    assert.equal(cfg.audience, "https://api.bizwapp.com");
+    assert.equal(cfg.appleEnabled, false);
+    assert.equal(cfg.facebookEnabled, true);
+    assert.equal(isOidcConfigured(), true);
+
+    const opts = sessionCookieOptions(300);
+    assert.equal(opts.httpOnly, true);
+    assert.equal(opts.sameSite, "lax");
+    assert.equal(opts.path, "/");
+    assert.equal(opts.maxAge, 300);
+
+    process.env.AUTH_COOKIE_DOMAIN = ".bizwapp.com";
+    assert.equal(sessionCookieOptions(300).domain, ".bizwapp.com");
+  });
+
+  it("signs and verifies PKCE/state/nonce transaction payloads and rejects tampering", () => {
+    const signed = signPayload({ state: "st-1", nonce: "nc-1", codeVerifier: "cv-1" });
+    const verified = verifyPayload(signed);
+    assert.equal(verified?.state, "st-1");
+    assert.equal(verifyPayload(signed + "tamper"), null);
+    assert.equal(verifyPayload("malformed"), null);
+    assert.ok(pkceChallenge("verifier-123").length > 20);
+  });
+
+  it("prevents open redirects in safeReturnTo", () => {
+    assert.equal(safeReturnTo("/dashboard"), "/dashboard");
+    assert.equal(safeReturnTo("/auth/link-account"), "/auth/link-account");
+    assert.equal(safeReturnTo("https://evil.example.com"), "/dashboard");
+    assert.equal(safeReturnTo("//evil.example.com"), "/dashboard");
+    assert.equal(safeReturnTo(null), "/dashboard");
+  });
+
+  it("sanitizes claimsToUser without exposing raw tokens", () => {
+    const u = claimsToUser({
+      sub: "sub-1",
+      email: "user@example.com",
+      given_name: "Priya",
+      family_name: "Sharma",
+    });
+    assert.deepEqual(u, {
+      id: "sub-1",
+      email: "user@example.com",
+      firstName: "Priya",
+      lastName: "Sharma",
+      emailVerified: false,
+      orgId: null,
+      roles: [],
+    });
+    assert.equal("access_token" in u, false);
+    assert.equal("refresh_token" in u, false);
+  });
+
+  it("keeps OIDC tokens out of browser JS/localStorage and enforces contract across routes", () => {
+    const root = process.cwd();
+    const authCtx = fs.readFileSync(path.join(root, "contexts/AuthContext.tsx"), "utf8");
+    const socketTs = fs.readFileSync(path.join(root, "lib/socket.ts"), "utf8");
+    const linkPage = fs.readFileSync(path.join(root, "app/auth/link-account/page.tsx"), "utf8");
+    const loginRoute = fs.readFileSync(path.join(root, "app/api/oidc/login/route.ts"), "utf8");
+    const providersRoute = fs.readFileSync(path.join(root, "app/api/oidc/providers/route.ts"), "utf8");
+
+    assert.ok(!authCtx.includes("sol_access_token"));
+    assert.ok(!authCtx.includes("sol_refresh_token"));
+    assert.ok(authCtx.includes("/api/auth/me"));
+    assert.ok(authCtx.includes("social_link_required"));
+
+    assert.ok(socketTs.includes("withCredentials: true"));
+    assert.ok(socketTs.includes("session_expired"));
+    assert.ok(!socketTs.includes("sol_access_token"));
+
+    assert.ok(linkPage.includes("/api/auth/csrf-token"));
+    assert.ok(linkPage.includes("/api/auth/link-oidc"));
+    assert.ok(linkPage.includes("x-csrf-token"));
+
+    assert.ok(loginRoute.includes("idp_hint"));
+    assert.ok(providersRoute.includes("/v1/auth/social/providers"));
+  });
+});
