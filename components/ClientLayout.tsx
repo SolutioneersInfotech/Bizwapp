@@ -96,7 +96,9 @@ export default function ClientLayout({
       "/data-deletion",
       "/forgot-password",
       "/forgot-password/reset-password",
-    ].includes(pathname) && !pathname.startsWith("/tools");
+    ].includes(pathname) &&
+    !pathname.startsWith("/tools") &&
+    !pathname.startsWith("/auth");
 
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [newChatDialogOpen, setNewChatDialogOpen] = useState(false);
