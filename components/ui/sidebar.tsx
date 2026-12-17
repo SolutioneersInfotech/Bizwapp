@@ -209,8 +209,8 @@ const Sidebar = React.forwardRef<
       <div
         ref={ref}
         className="group peer hidden md:block text-sidebar-foreground"
-        data-state={state}
-        data-collapsible={state === "collapsed" ? collapsible : ""}
+        data-state={state.isOpen ? "expanded" : "collapsed"}
+        data-collapsible={!state.isOpen ? collapsible : ""}
         data-variant={variant}
         data-side={side}
       >
@@ -576,7 +576,7 @@ const SidebarMenuButton = React.forwardRef<
         <TooltipContent
           side="right"
           align="center"
-          hidden={state !== "collapsed" }
+          hidden={state.isOpen}
           {...tooltip}
         />
       </Tooltip>

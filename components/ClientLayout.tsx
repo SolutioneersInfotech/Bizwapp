@@ -96,11 +96,11 @@ export default function ClientLayout({
       "/data-deletion",
       "/forgot-password",
       "/forgot-password/reset-password",
-    ].includes(pathname) &&
-    !pathname.startsWith("/tools") &&
-    !pathname.startsWith("/auth") &&
-    !pathname.startsWith("/workspaces/invite") &&
-    !pathname.startsWith("/whatsapp/callback");
+    ].includes(pathname ?? "") &&
+    !(pathname ?? "").startsWith("/tools") &&
+    !(pathname ?? "").startsWith("/auth") &&
+    !(pathname ?? "").startsWith("/workspaces/invite") &&
+    !(pathname ?? "").startsWith("/whatsapp/callback");
 
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [newChatDialogOpen, setNewChatDialogOpen] = useState(false);
@@ -143,7 +143,8 @@ export default function ClientLayout({
   const [userId, setUserId] = useState(null);
 
   useEffect(() => {
-    const userData = JSON.parse(localStorage.getItem("user"));
+    const raw = localStorage.getItem("user");
+    const userData = raw ? JSON.parse(raw) : null;
     if (userData) {
       const id = userData.id || userData.user?._id || null;
       setUserId(id);
@@ -165,7 +166,7 @@ export default function ClientLayout({
     console.log("New chat with", newChatPhone, newChatMessage);
     let contactsToSend = [{phoneNumber: newChatPhone, name: ""}]
     mutate({
-          userId: userId,
+          userId: userId || "",
           contacts: contactsToSend,
           message: newChatMessage,
         },
@@ -373,6 +374,7 @@ export default function ClientLayout({
                             onChange={handleChange}
                             onSubmit={handleSubmit}
                             onClose={() => setIsDialogOpen(false)}
+                            isLoading={mutation.isPending}
                           />
                         </Dialog>
                       </div>

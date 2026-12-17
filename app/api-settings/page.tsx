@@ -296,7 +296,7 @@ export default function ApiSettingsPage() {
                   </li>
                   <li>Navigate to your WhatsApp Business app</li>
                   <li>Go to WhatsApp &gt; Configuration &gt; Webhooks</li>
-                  <li>Click "Edit" and enter your Webhook URL and Verify Token</li>
+                  <li>Click &quot;Edit&quot; and enter your Webhook URL and Verify Token</li>
                   <li>Subscribe to the following webhook fields: messages, message_status_updates</li>
                 </ol>
               </div>

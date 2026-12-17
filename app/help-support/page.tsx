@@ -16,7 +16,7 @@ import Flatpickr from "react-flatpickr";
 
 export default function HelpSupportPage() {
   const { toast } = useToast();
-const pickerRef = useRef<HTMLInputElement>(null);
+const pickerRef = useRef<React.ComponentRef<typeof Flatpickr> | null>(null);
 
   const [searchQuery, setSearchQuery] = useState("")
   const [contactName, setContactName] = useState("")
@@ -25,7 +25,7 @@ const pickerRef = useRef<HTMLInputElement>(null);
   const [contactMessage, setContactMessage] = useState("")
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const handleContactSubmit = async (e) => {
+  const handleContactSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault()
 
     if (!contactName || !contactEmail || !contactSubject || !contactMessage) {
@@ -74,10 +74,10 @@ const pickerRef = useRef<HTMLInputElement>(null);
   const [isLoading, setIsLoading] = useState(false);
 
  useEffect(() => {
-  if (!pickerRef.current) return;
+  const inputEl = pickerRef.current?.flatpickr?.input;
+  if (!inputEl) return;
 
   const stopClick = (e: MouseEvent) => e.stopPropagation();
-  const inputEl = pickerRef.current;
 
   inputEl.addEventListener("mousedown", stopClick);
   return () => inputEl.removeEventListener("mousedown", stopClick);
@@ -173,7 +173,7 @@ const pickerRef = useRef<HTMLInputElement>(null);
                         </p>
                         <ol className="list-decimal list-inside space-y-2 mt-2">
                           <li>Go to the Templates page</li>
-                          <li>Click "New Template"</li>
+                          <li>Click &quot;New Template&quot;</li>
                           <li>Choose a category and enter your content</li>
                           <li>Submit for approval</li>
                         </ol>
@@ -224,7 +224,7 @@ const pickerRef = useRef<HTMLInputElement>(null);
                         <ul className="list-disc list-inside space-y-2 mt-2">
                           <li>User-initiated conversations: Lower cost for 24 hours of messaging</li>
                           <li>Business-initiated conversations: Higher cost for template messages</li>
-                          <li>Pricing varies by recipient's country</li>
+                          <li>Pricing varies by recipient&apos;s country</li>
                         </ul>
                         <p className="mt-2">
                           For current pricing details, visit the{" "}

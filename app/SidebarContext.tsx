@@ -2,9 +2,16 @@
 
 import React, { createContext, useContext, useState } from "react";
 
-const SidebarContext = createContext(null);
+interface SidebarContextValue {
+  state: { isOpen: boolean };
+  setState: React.Dispatch<React.SetStateAction<{ isOpen: boolean }>>;
+  openMobile?: boolean;
+  setOpenMobile?: (open: boolean) => void;
+}
 
-export const SidebarProvider = ({ children }) => {
+const SidebarContext = createContext<SidebarContextValue | null>(null);
+
+export const SidebarProvider = ({ children }: { children: React.ReactNode }) => {
   const [state, setState] = useState({ isOpen: true });
 
   return (

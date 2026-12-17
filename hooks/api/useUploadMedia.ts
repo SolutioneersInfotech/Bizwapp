@@ -3,10 +3,10 @@ import { backendApi } from '@/lib/api';
 
 const useFacebookUpload = () => {
   const [uploading, setUploading] = useState(false);
-  const [error, setError] = useState(null);
-  const [responseData, setResponseData] = useState(null);
+  const [error, setError] = useState<string | null>(null);
+  const [responseData, setResponseData] = useState<unknown>(null);
 
-  const uploadToFacebook = async (file, uploadUrl) => {
+  const uploadToFacebook = async (file: File | Blob, uploadUrl: string) => {
 
     console.log("uploadToFacebookuploadToFacebook");
     setUploading(true); 
@@ -29,8 +29,15 @@ const useFacebookUpload = () => {
       });
       setResponseData(res.data);
       return res.data;
-    } catch (err) {
-      setError(err.response?.data?.error || 'Upload failed');
+    } catch (err: unknown) {
+      const message =
+        typeof err === 'object' &&
+        err !== null &&
+        'response' in err &&
+        typeof (err as { response?: { data?: { error?: string } } }).response?.data?.error === 'string'
+          ? (err as { response: { data: { error: string } } }).response.data.error
+          : 'Upload failed';
+      setError(message);
       return null;
     } finally {
       setUploading(false);

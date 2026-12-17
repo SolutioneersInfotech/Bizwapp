@@ -20,7 +20,7 @@ export default function SignupPhase2Page() {
   const [businessWebsite, setBusinessWebsite] = useState("")
   const [businessCategory, setBusinessCategory] = useState("")
   const [isLoading, setIsLoading] = useState(false)
-  const [signupData, setSignupData] = useState(null)
+  const [signupData, setSignupData] = useState<Record<string, unknown> | null>(null)
   const [errors, setErrors] = useState({
     businessName: "",
     phoneNumber: "",
@@ -83,7 +83,7 @@ export default function SignupPhase2Page() {
     return isValid
   }
 
-  const handleSubmit = async (e) => {
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault()
 
     if (!validateForm()) {

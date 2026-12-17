@@ -64,7 +64,7 @@ import useUpdateData, { useUpdateGoogleSheet } from "../../hooks/api/useUpdateGo
 import usePutData from "@/hooks/api/usePutData";
 
 interface AutomationFormData {
-  configName: String;
+  configName: string;
   googleSheetUrl: string;
   mode: "immediate" | "frequency";
   intervalNumber: number;
@@ -73,14 +73,12 @@ interface AutomationFormData {
 }
 
 interface AutomationConfig extends AutomationFormData {
-  configName: String;
+  _id?: string;
   id: string;
   name: string;
-  googleSheetUrl: string;
-  mode: "immediate" | "frequency";
-  intervalNumber: number;
-  intervalUnit: "minutes" | "hours" | "days";
-  templateName: string;
+  sheetUrl?: string;
+  interval?: number;
+  lastFetchedAt?: string;
   status: "active" | "paused" | "stopped";
   createdAt: string;
   lastRun?: string;
@@ -100,7 +98,7 @@ export default function AutomationPage() {
   const [submitStatus, setSubmitStatus] = useState<
     "idle" | "success" | "error"
   >("idle");
-  const [errors, setErrors] = useState<Partial<AutomationFormData>>({});
+  const [errors, setErrors] = useState<Partial<Record<keyof AutomationFormData, string>>>({});
   const [editingId, setEditingId] = useState<string | null>(null);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -153,7 +151,7 @@ export default function AutomationPage() {
   console.log("GoogleSheets", googleSheets);
 
   const validateForm = (): boolean => {
-    const newErrors: Partial<AutomationFormData> = {};
+    const newErrors: Partial<Record<keyof AutomationFormData, string>> = {};
 
     if (!formData.googleSheetUrl.trim()) {
       newErrors.googleSheetUrl = "Google Sheet URL is required";
@@ -291,6 +289,7 @@ export default function AutomationPage() {
       // Reset form after success
       setTimeout(() => {
         setFormData({
+          configName: "",
           googleSheetUrl: "",
           mode: "immediate",
           intervalNumber: 1,
@@ -311,7 +310,7 @@ export default function AutomationPage() {
   const handleEdit = (config: AutomationConfig) => {
     console.log("config", config);
     const { intervalNumber, intervalUnit } = convertIntervalToForm(
-      config.interval
+      config.interval ?? config.intervalNumber
     );
 
     console.log("intervalNumber", intervalNumber);
@@ -319,14 +318,14 @@ export default function AutomationPage() {
 
     setFormData({
       configName: config.configName,
-      googleSheetUrl: config.sheetUrl,
+      googleSheetUrl: config.sheetUrl || config.googleSheetUrl || "",
       mode: config.mode,
       intervalNumber: intervalNumber,
-      intervalUnit: intervalUnit,
+      intervalUnit: intervalUnit as AutomationFormData["intervalUnit"],
       templateName: config.templateName,
     });
 
-    setEditingId(config._id);
+    setEditingId(config._id || config.id);
     setActiveTab("create");
   };
 
@@ -376,7 +375,11 @@ export default function AutomationPage() {
   const getIntervalText = (googleSheets?: AutomationConfig) => {
     const data = googleSheets || formData;
     if (data.mode === "frequency") {
-      return `Every ${data.interval} minutes`;
+      const intervalValue =
+        "interval" in data && data.interval !== undefined
+          ? data.interval
+          : data.intervalNumber;
+      return `Every ${intervalValue} minutes`;
     }
     return "Immediately";
   };
@@ -736,6 +739,7 @@ export default function AutomationPage() {
                           onClick={() => {
                             setEditingId(null);
                             setFormData({
+                              configName: "",
                               googleSheetUrl: "",
                               mode: "immediate",
                               intervalNumber: 1,
@@ -934,7 +938,7 @@ export default function AutomationPage() {
                               <Button
                                 size="sm"
                                 variant="outline"
-                                onClick={() => handleDelete(config._id)}
+                                onClick={() => handleDelete(config._id || config.id)}
                               >
                                 <Trash2 className="h-3 w-3" />
                               </Button>

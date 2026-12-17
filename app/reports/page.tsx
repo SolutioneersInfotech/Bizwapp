@@ -17,6 +17,7 @@ import {
 import { useAnalytics } from "@/contexts/AnalyticsContext"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { DateRangePicker } from "@/components/date-range-picker"
+import type { DateRange } from "react-day-picker"
 import { useToast } from "@/hooks/use-toast"
 import {
   Area,
@@ -39,7 +40,7 @@ import {
 export default function ReportsPage() {
   const { analytics, refreshAnalytics, isLoading } = useAnalytics()
   const { toast } = useToast()
-  const [dateRange, setDateRange] = useState({ from: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000), to: new Date() })
+  const [dateRange, setDateRange] = useState<DateRange | undefined>({ from: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000), to: new Date() })
   const [reportType, setReportType] = useState("messages")
 
   const handleRefreshData = () => {

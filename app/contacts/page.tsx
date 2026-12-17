@@ -65,6 +65,45 @@ import useDelete from "@/hooks/api/useDelete";
 import { Checkbox } from "@/components/ui/checkbox";
 import deleteMultipleContacts from "../../hooks/api/deleteMultipleContacts"
 
+interface ImportedContactItem {
+  id: number;
+  name: string;
+  initials: string;
+  email: string | null;
+  phone: string;
+  avatar: string;
+  tags: string[];
+  lastContact: string;
+  status: string;
+}
+
+interface BackendContactItem {
+  _id: string;
+  name: string;
+  phone: string;
+  email?: string;
+  avatar?: string;
+  initials?: string;
+  tags: string[];
+  lastContact?: string;
+  status?: string;
+}
+
+interface ContactPickerEntry {
+  name?: string[];
+  email?: string[];
+  tel?: string[];
+}
+
+interface NavigatorWithContacts extends Navigator {
+  contacts?: {
+    select: (
+      properties: string[],
+      options?: { multiple?: boolean }
+    ) => Promise<ContactPickerEntry[]>;
+  };
+}
+
 export default function ContactsPage() {
   const { toast } = useToast();
   const [contacts, setContacts] = useState<any[]>([]);
@@ -75,7 +114,7 @@ export default function ContactsPage() {
   const [filteredContacts, setFilteredContacts] = useState(contacts);
   const [isMobileWithContactSupport, setIsMobileWithContactSupport] =
     useState(false);
-  const [selectedContacts, setSelectedContacts] = useState([]);
+  const [selectedContacts, setSelectedContacts] = useState<ImportedContactItem[]>([]);
   const [importMode, setImportMode] = useState("immediate");
   const [intervalValue, setIntervalValue] = useState(10);
   const [intervalUnit, setIntervalUnit] = useState("minutes");
@@ -84,14 +123,14 @@ export default function ContactsPage() {
 
   // Import dialog state
   const [importDialogOpen, setImportDialogOpen] = useState(false);
-  const [importedContacts, setImportedContacts] = useState([]);
+  const [importedContacts, setImportedContacts] = useState<ImportedContactItem[]>([]);
   const [selectedContact, setSelectedContact] = useState({
     name: "",
     phone: "",
     email: "",
   }); // State for selected contact
   const [isEditing, setIsEditing] = useState(false); // State for edit mode
-  const fileInputRef = useRef(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [contactData, setContactData] = useState({
     name: "",
     phone: "",
@@ -107,10 +146,10 @@ export default function ContactsPage() {
     email: "",
   });
 
-  const [userId, setUserId] = useState(null);
+  const [userId, setUserId] = useState<string | null>(null);
   const [mounted, setMounted] = useState(false);
-  const [contactIdToDelete, setContactIdToDelete] = useState(null);
-  const [tickedContacts, setTickedContacts] = useState([]);
+  const [contactIdToDelete, setContactIdToDelete] = useState<string | null>(null);
+  const [tickedContacts, setTickedContacts] = useState<string[]>([]);
     const [isDeleting, setIsDeleting] = useState(false);
 
 
@@ -121,7 +160,8 @@ export default function ContactsPage() {
 
   useEffect(() => {
     setMounted(true);
-    const userData = JSON.parse(localStorage.getItem("user"));
+    const raw = localStorage.getItem("user");
+    const userData = raw ? JSON.parse(raw) : null;
     if (userData) {
       const id = userData.id || userData.user?._id || null;
       setUserId(id);
@@ -135,12 +175,13 @@ export default function ContactsPage() {
 
   const handleContactPicker = async () => {
     try {
-      if (!("contacts" in navigator) || !navigator.contacts?.select) {
+      const navWithContacts = navigator as NavigatorWithContacts;
+      if (!("contacts" in navigator) || !navWithContacts.contacts?.select) {
         alert("Contact Picker API is not supported on this device/browser.");
         return;
       }
 
-      const contacts = await navigator.contacts.select(
+      const contacts = await navWithContacts.contacts.select(
         ["name", "email", "tel"],
         {
           multiple: true,
@@ -154,7 +195,7 @@ export default function ContactsPage() {
 
         const initials = name
           .split(" ")
-          .map((n) => n[0])
+          .map((n: string) => n[0])
           .join("")
           .toUpperCase()
           .slice(0, 2);
@@ -186,7 +227,9 @@ export default function ContactsPage() {
     refetch,
   } = useGetContacts(userId ? `/api/auth/getContacts/${userId}` : null);
 
-  const updateContactMutation = useUpdateContact();
+  const updateContactMutation = useUpdateContact(
+    updatingContactId ? `/api/auth/updateContact/${updatingContactId}` : ""
+  );
 
   // Filter contacts based on search query and active tab
   const filterContacts = () => {
@@ -217,26 +260,28 @@ export default function ContactsPage() {
   };
 
   // Handle tab change
-  const handleTabChange = (value) => {
+  const handleTabChange = (value: string) => {
     setActiveTab(value);
     filterContacts();
   };
 
   // Handle search
-  const handleSearch = (e) => {
+  const handleSearch = (e: React.ChangeEvent<HTMLInputElement>) => {
     setSearchQuery(e.target.value);
     filterContacts();
   };
 
   // Handle file upload for import
-  const handleFileUpload = (e) => {
-    const file = e.target.files[0];
+  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
     if (!file) return;
 
     const reader = new FileReader();
     reader.onload = (event) => {
       try {
-        const data = new Uint8Array(event.target.result);
+        const result = event.target?.result;
+        if (!result || typeof result === "string") return;
+        const data = new Uint8Array(result);
         const workbook = XLSX.read(data, { type: "array" });
 
         // Get the first worksheet
@@ -244,17 +289,18 @@ export default function ContactsPage() {
         const worksheet = workbook.Sheets[worksheetName];
 
         // Convert to JSON
-        const jsonData = XLSX.utils.sheet_to_json(worksheet);
+        const jsonData = XLSX.utils.sheet_to_json<Record<string, unknown>>(worksheet);
 
         // Format the data
-        const formattedContacts = jsonData.map((row, index) => {
-          const name =
+        const formattedContacts: ImportedContactItem[] = jsonData.map((row, index) => {
+          const name = String(
             row.name ||
             row.Name ||
             row.NAME ||
             row["Full Name"] ||
-            `Contact ${index + 1}`;
-          const phone =
+            `Contact ${index + 1}`
+          );
+          const phone = String(
             row.phone ||
             row["Phone Number"] ||
             row.Phone ||
@@ -263,14 +309,15 @@ export default function ContactsPage() {
             row.PhoneNumber ||
             row.mobile ||
             row.Mobile ||
-            "";
-          const emailRaw = row.email || row.Email || row.EMAIL || "";
+            ""
+          );
+          const emailRaw = String(row.email || row.Email || row.EMAIL || "");
           const email = emailRaw.trim() !== "" ? emailRaw.trim() : null;
 
           // Generate initials from name
           const initials = name
             .split(" ")
-            .map((part) => part[0])
+            .map((part: string) => part[0])
             .join("")
             .toUpperCase()
             .substring(0, 2);
@@ -364,12 +411,13 @@ export default function ContactsPage() {
           ],
         });
       },
-      onError: (error) => {
+      onError: (error: unknown) => {
+        const apiError = error as { error?: string; message?: string };
         toast({
           title: "Error",
-          description: error.error || "Something went wrong!", // ✅ Show error message
+          description: apiError.error || apiError.message || "Something went wrong!",
         });
-        console.error("Error:", error.error);
+        console.error("Error:", apiError.error || apiError.message);
       },
     });
 
@@ -382,10 +430,10 @@ export default function ContactsPage() {
     // });
   };
 
-  const handleEdit = (contact) => {
+  const handleEdit = (contact: BackendContactItem) => {
     const { _id, name, phone, email } = contact;
     setUpdatingContactId(_id);
-    const updateData = { name, phone, email };
+    const updateData = { name, phone, email: email || "" };
     setSelectedContact(updateData);
     setIsDialogOpen(true);
   };
@@ -418,7 +466,7 @@ export default function ContactsPage() {
   };
 
   // Handle add contact form change
-  const handleAddContactChange = (e) => {
+  const handleAddContactChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const { name, value } = e.target;
     setNewContact((prev) => ({
       ...prev,
@@ -427,7 +475,7 @@ export default function ContactsPage() {
   };
 
   // Handle add contact submission
-  const handleAddContactSubmit = (e) => {
+  const handleAddContactSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
 
     // Validate required fields
@@ -512,11 +560,12 @@ export default function ContactsPage() {
         });
         setAddContactDialogOpen(false);
       },
-      onError: (error) => {
+      onError: (error: unknown) => {
+        const apiError = error as { error?: string; message?: string };
         console.log("error", error);
         toast({
           title: "Error",
-          description: error.error || "Enter unique email or Phone Number!",
+          description: apiError.error || apiError.message || "Enter unique email or Phone Number!",
         });
       },
     });
@@ -563,7 +612,7 @@ export default function ContactsPage() {
     `https://api.bizwapp.com/api/auth/deleteContact/${contactIdToDelete}`
   );
 
-  const handleDelete = async (contactId) => {
+  const handleDelete = async (contactId: string) => {
     console.log("contactId", contactId);
     setContactIdToDelete(contactId);
     const confirmed = window.confirm("Are you sure you want to delete?");
@@ -600,7 +649,10 @@ export default function ContactsPage() {
      setTickedContacts([]);
     setIsDeleting(false);
 
-    toast.success(result.message);
+    toast({
+      title: "Contacts Deleted",
+      description: result.message || "Selected contacts deleted successfully",
+    });
     
     // Clear selection and refresh data
     setSelectedContacts([]);
@@ -608,14 +660,16 @@ export default function ContactsPage() {
   } catch (error) {
     console.error("Delete error:", error);
     setIsDeleting(false);
-    toast.error("Failed to delete contacts");
+    toast({
+      title: "Error",
+      description: "Failed to delete contacts",
+      variant: "destructive",
+    });
   } finally {
     // Dialog close karo
     setIsDeleteDialogOpen(false);
-    setContactsToDelete([]);
     setIsDeleting(false);
-        setTickedContacts([]);
-
+    setTickedContacts([]);
   }
 };
 
@@ -646,7 +700,7 @@ export default function ContactsPage() {
       const rows = json.table.rows;
 
       // Data निकालना (Full Name, Phone Number, Email)
-      const result = rows.map((row) => {
+      const result = rows.map((row: { c: Array<{ v?: string } | null> }) => {
         return {
           fullName: row.c[0]?.v || "", // मान लो पहला column = Full Name
           phone: row.c[1]?.v || "", // दूसरा column = Phone Number
@@ -729,7 +783,7 @@ export default function ContactsPage() {
                       ref={fileInputRef}
                       onChange={handleFileUpload}
                     />
-                    <Button onClick={() => fileInputRef.current.click()}>
+                    <Button onClick={() => fileInputRef.current?.click()}>
                       Click here to import CSV/XLSX file
                     </Button>
 
@@ -973,8 +1027,8 @@ export default function ContactsPage() {
           <h4 className="text-sm font-medium mb-2">Contacts to be deleted:</h4>
           <ul className="text-sm text-muted-foreground space-y-1">
             {getContacts?.contacts
-              ?.filter(contact => tickedContacts.includes(contact._id))
-              .map(contact => (
+              ?.filter((contact: BackendContactItem) => tickedContacts.includes(contact._id))
+              .map((contact: BackendContactItem) => (
                 <li key={contact._id} className="flex items-center gap-2">
                   • {contact.name} - {contact.phone}
                 </li>
@@ -1047,11 +1101,12 @@ export default function ContactsPage() {
                         <Checkbox
                           checked={selectAll}
                           onCheckedChange={(checked) => {
-                            setSelectAll(checked);
-                            if (checked) {
+                            const isChecked = checked === true;
+                            setSelectAll(isChecked);
+                            if (isChecked) {
                               setTickedContacts(
                                 getContacts?.contacts?.map(
-                                  (contact) => contact._id
+                                  (contact: BackendContactItem) => contact._id
                                 ) || []
                               );
                             } else {
@@ -1085,7 +1140,7 @@ export default function ContactsPage() {
                         </TableCell>
                       </TableRow>
                     ) : (
-                      getContacts?.contacts?.map((contact) => (
+                      getContacts?.contacts?.map((contact: BackendContactItem) => (
                         <TableRow key={contact._id}>
                           <TableCell>
                             <Checkbox
@@ -1124,7 +1179,7 @@ export default function ContactsPage() {
                           <TableCell>{contact.phone}</TableCell>
                           <TableCell>
                             <div className="flex flex-wrap gap-1">
-                              {contact.tags.map((tag) => (
+                              {contact.tags.map((tag: string) => (
                                 <Badge
                                   key={tag}
                                   variant="outline"
@@ -1211,6 +1266,7 @@ export default function ContactsPage() {
                       onChange={handleInputChange}
                       onSubmit={handleFormSubmit}
                       onClose={handleCloseDialog}
+                      isLoading={updateContactMutation.isPending}
                     />
                   </DialogPortal>
                 </Dialog>

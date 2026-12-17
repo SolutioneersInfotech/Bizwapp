@@ -53,7 +53,7 @@ export default function PrivacyPolicyPage() {
           </CardHeader>
           <CardContent className="space-y-4">
             <p>
-              Welcome to <strong>BizWapp</strong> ("we," "our," or "us"). We are
+              Welcome to <strong>BizWapp</strong> (&quot;we,&quot; &quot;our,&quot; or &quot;us&quot;). We are
               committed to protecting your privacy and ensuring the security of
               your personal information. This Privacy Policy explains how we
               collect, use, disclose, and safeguard your information when you
@@ -93,7 +93,7 @@ export default function PrivacyPolicyPage() {
                   public profile information (name, profile picture), email
                   address, and page-related data necessary to manage WhatsApp
                   Business accounts. This data is handled in accordance with
-                  Facebook's Platform Terms and used solely to provide and
+                  Facebook&apos;s Platform Terms and used solely to provide and
                   improve our services.
                 </li>
                 <li className="text-gray-700 leading-relaxed">
@@ -101,7 +101,7 @@ export default function PrivacyPolicyPage() {
                     Facebook Data Use:
                   </span>{" "}
                   We access and use Facebook Platform Data in accordance with
-                  Meta's policies, including to authenticate users, manage
+                  Meta&apos;s policies, including to authenticate users, manage
                   WhatsApp Business accounts, and facilitate message delivery.
                   We do not sell or misuse Facebook data in any way. This data
                   is only shared with Meta as required for WhatsApp Business API
@@ -375,7 +375,7 @@ export default function PrivacyPolicyPage() {
         {/* Children */}
         <Card className="mb-8">
           <CardHeader>
-            <CardTitle>Children's Privacy</CardTitle>
+            <CardTitle>Children&apos;s Privacy</CardTitle>
           </CardHeader>
           <CardContent className="space-y-2">
             <p>

@@ -122,7 +122,8 @@ export default function NotificationsPage() {
   }, [notifications, activeTab, searchQuery]);
 
   useEffect(() => {
-    const userData = JSON.parse(localStorage.getItem("user"));
+    const raw = localStorage.getItem("user");
+    const userData = raw ? JSON.parse(raw) : null;
     if (userData) {
       const id = userData.id || userData.user?._id || null;
       setUserId(id);
@@ -210,8 +211,8 @@ export default function NotificationsPage() {
         title: "All notifications cleared",
         description: "All notifications have been removed.",
       });
-    } catch (error) {
-      console.log(error.message);
+    } catch (error: unknown) {
+      console.log(error instanceof Error ? error.message : String(error));
     }
 
     setClearConfirmOpen(false);

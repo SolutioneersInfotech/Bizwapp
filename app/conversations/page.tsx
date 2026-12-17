@@ -80,10 +80,10 @@ export default function ConversationsPage() {
     messages,
     sendMessage,
     getMessageHistory,
-    messageLoading,
     currentContact,
     setCurrentContact,
   } = useMessages();
+  const messageLoading = false;
   const { templates } = useTemplates();
   const { toast } = useToast();
 
@@ -98,11 +98,19 @@ export default function ConversationsPage() {
 
   const [searchQuery, setSearchQuery] = useState("");
   const [activeTab, setActiveTab] = useState("all");
-  const [filteredConversations, setFilteredConversations] = useState([]);
+  const [filteredConversations, setFilteredConversations] = useState<any[]>([]);
   const [newChatDialogOpen, setNewChatDialogOpen] = useState(false);
   const [newChatPhone, setNewChatPhone] = useState("");
   const [newChatMessage, setNewChatMessage] = useState("");
-  const [contacts, setContact] = useState<Contact[] | null>(null);
+  const [contacts, setContact] = useState<{
+    contacts?: Array<{
+      _id: string;
+      phone: string;
+      name: string;
+      avatar?: string;
+      initials?: string;
+    }>;
+  } | null>(null);
   const [conversation, setConversation] = useState([]);
   const [webhookMessages, setWebhookMessages] = useState([]);
   const [conversationHistory, setConversationHistory] = useState<any[]>([]);
@@ -111,14 +119,14 @@ export default function ConversationsPage() {
   const [mobileView, setMobileView] = useState<"conversations" | "chat">(
     "conversations"
   );
-  const [uniqueConversations, setUniqueConversations] = useState([]);
-  const [selectedContact, setSelectedContact] = useState<Contact | null>(null);
-  const [message, setMessage] = useState([]);
-  const [selectedPhone, setSelectedPhone] = useState(null);
-  const [userId, setUserId] = useState(null);
-  const [template, setTemplate] = useState({});
+  const [uniqueConversations, setUniqueConversations] = useState<any[]>([]);
+  const [selectedContact, setSelectedContact] = useState<any>(null);
+  const [message, setMessage] = useState<any[]>([]);
+  const [selectedPhone, setSelectedPhone] = useState<string | null>(null);
+  const [userId, setUserId] = useState<string | null>(null);
+  const [template, setTemplate] = useState<{ content?: string; message?: string } | null>(null);
   const [imagesend, setImageSend] = useState("");
-  const fileInputRef = useRef(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [isSendingTemplates, setIsSendingTemplates] = useState(false);
 
   useEffect(() => {
@@ -216,13 +224,13 @@ export default function ConversationsPage() {
     setUniqueConversations(unique);
   }, [conversationHistory]);
 
-  const separatedTexts = Array.isArray(whatsappTemplates?.data)
-    ? whatsappTemplates.data.map((template) => {
+  const separatedTexts: Array<{ templateName: string; texts: string[] }> = Array.isArray(whatsappTemplates?.data)
+    ? whatsappTemplates.data.map((template: { name: string; components: Array<{ text?: string }> }) => {
         return {
           templateName: template.name,
           texts: template.components
-            .filter((component) => component.text)
-            .map((component) => component.text),
+            .filter((component) => Boolean(component.text))
+            .map((component) => component.text || ""),
         };
       })
     : [];
@@ -335,7 +343,7 @@ export default function ConversationsPage() {
     }
 
     try {
-      const contactsToSend = contacts?.contacts
+      const contactsToSend = (contacts?.contacts || [])
         .filter((contact) => selectedContacts.includes(contact.phone))
         .map((contact) => ({
           phoneNumber: contact.phone,
@@ -349,10 +357,9 @@ export default function ConversationsPage() {
         console.log("messageToSend", messageToSend);
 
         mutate({
-          userId: userId,
+          userId: userId || "",
           contacts: contactsToSend,
           message: messageToSend,
-          id: separatedTexts.id,
         });
         toast({
           title: "Message sent to selected user.",
@@ -377,7 +384,6 @@ export default function ConversationsPage() {
               numbers: contactArray,
               templateName: selectedBulkTemplate,
               // languageCode: "en_US",
-              id: selectedBulkTemplate?.id,
             },
             {
               onSuccess: () => {
@@ -425,15 +431,19 @@ export default function ConversationsPage() {
     try {
       const simplifiedContacts = [
         {
-          phoneNumber: selectedContact.phoneNumber,
-          name: selectedContact.name,
+          phoneNumber: selectedContact?.phoneNumber || selectedContact?.phone || "",
+          name: selectedContact?.name || "",
         },
       ];
 
-      let cleanedMessage = template.content.replace(/\\\"/g, "");
+      const rawContent =
+        "content" in template && typeof template.content === "string"
+          ? template.content
+          : template.message || "";
+      let cleanedMessage = rawContent.replace(/\\\"/g, "");
 
       mutate({
-        userId: userId,
+        userId: userId || "",
         contacts: simplifiedContacts,
         message: cleanedMessage,
       });
@@ -475,7 +485,8 @@ export default function ConversationsPage() {
       );
 
       if (existingContact) {
-        handleContactSelect(existingContact);
+        setSelectedContact(existingContact);
+        setSelectedPhone(existingContact.phoneNumber || existingContact.phone || null);
       } else {
         const newContact: any = {
           id: Date.now(),
@@ -494,7 +505,8 @@ export default function ConversationsPage() {
         };
 
         setConversationHistory((prev) => [newContact, ...(prev || [])]);
-        handleContactSelect(newContact);
+        setSelectedContact(newContact);
+        setSelectedPhone(newChatPhone);
 
         if (newChatMessage) {
           await sendMessage(newChatPhone, newChatMessage);
@@ -519,11 +531,11 @@ export default function ConversationsPage() {
   };
 
   const handleButtonClick = () => {
-    fileInputRef.current.click();
+    fileInputRef.current?.click();
   };
 
-  const handleFileChange = async (event) => {
-    const file = event.target.files[0];
+  const handleFileChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
     if (!file) return;
 
     const formData = new FormData();
@@ -682,7 +694,7 @@ export default function ConversationsPage() {
                     Select Contacts ({selectedContacts.length} selected)
                   </Label>
                   <ScrollArea className="h-[200px] rounded-md border p-2">
-                    {contacts?.contacts?.length > 0 ? (
+                    {contacts?.contacts && contacts.contacts.length > 0 ? (
                       contacts.contacts.map((contact) => (
                         <div
                           key={contact._id}
@@ -794,7 +806,6 @@ export default function ConversationsPage() {
                 handleMuteConversation={handleMuteConversation}
                 setNewChatDialogOpen={setNewChatDialogOpen}
                 conversationHistory={[]}
-                selectedContact={null}
                 handleContactSelect={() => {}}
                 handleArchiveConversation={() => {}}
               />
@@ -819,7 +830,6 @@ export default function ConversationsPage() {
             handleMuteConversation={handleMuteConversation}
             setNewChatDialogOpen={setNewChatDialogOpen}
             conversationHistory={[]}
-            selectedContact={null}
             handleContactSelect={() => {}}
             handleArchiveConversation={() => {}}
           />

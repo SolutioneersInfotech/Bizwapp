@@ -112,7 +112,8 @@ export function AppSidebar() {
 
 
   useEffect(() => {
-    const userData = JSON.parse(localStorage.getItem("user"));
+    const raw = localStorage.getItem("user");
+    const userData = raw ? JSON.parse(raw) : null;
     if (userData) {
       const id = userData.id || userData.user?._id || null;
       setUserId(id);
@@ -152,7 +153,7 @@ export function AppSidebar() {
     console.log("New chat with", newChatPhone, newChatMessage);
     let contactsToSend = [{phoneNumber: newChatPhone, name: ""}]
     mutate({
-          userId: userId,
+          userId: userId || "",
           contacts: contactsToSend,
           message: newChatMessage,
         }
@@ -198,36 +199,6 @@ export function AppSidebar() {
     //       variant: "destructive",
     //     })
     //   }
-  };
-
-  const handleEditTemplate = async () => {
-    if (!editingTemplate) return;
-
-    console.log("new contact ", newContact);
-
-    try {
-      await updateTemplate(editingTemplate.id, {
-        name: templateName,
-        category: templateCategory,
-        content: templateContent,
-        updated: new Date().toISOString(),
-      });
-
-      toast({
-        title: "Template Updated",
-        description: "Your template has been updated successfully",
-      });
-
-      // Reset form
-      setEditTemplateOpen(false);
-      setEditingTemplate(null);
-    } catch (error) {
-      toast({
-        title: "Error",
-        description: "Failed to update template",
-        variant: "destructive",
-      });
-    }
   };
 
   const truncateText = (text: string, maxLength: number) => {
@@ -280,9 +251,9 @@ export function AppSidebar() {
                         <span>{item.title}</span>
                       </Link>
                     </SidebarMenuButton>
-                    {item.badge && (
+                    {"badge" in item && Boolean(item.badge) && (
                       <Badge className="absolute right-2 top-1/2 -translate-y-1/2 bg-primary text-primary-foreground">
-                        {item.badge}
+                        {String(item.badge)}
                       </Badge>
                     )}
                   </SidebarMenuItem>
@@ -343,6 +314,7 @@ export function AppSidebar() {
                   onChange={handleChange}
                   onSubmit={handleSubmit}
                   onClose={() => setIsDialogOpen(false)}
+                  isLoading={mutation.isPending}
                 />
               </Dialog>
             </div>

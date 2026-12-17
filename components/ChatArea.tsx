@@ -68,34 +68,44 @@ interface Message {
 interface Template {
   id: string;
   name: string;
-  content: string;
+  content?: string;
+  message?: string;
   status: string;
 }
 
 interface Contact {
+  id?: string;
   name: string;
-  initials: string;
-  avatar: string;
-  status: "Active" | "Offline";
-  muted: boolean;
-  archived: boolean;
+  phone?: string;
+  phoneNumber?: string;
+  initials?: string;
+  avatar?: string;
+  status?: string;
+  muted?: boolean;
+  archived?: boolean;
 }
 
 interface ChatWindowProps {
+  isMobile?: boolean;
+  setMobileView?: React.Dispatch<React.SetStateAction<"conversations" | "chat">>;
+  selectedPhone?: string | null;
+  message?: any[];
+  setMessage: React.Dispatch<React.SetStateAction<any[]>>;
   selectedContact: Contact | null;
-  messages: Message[];
+  messages?: Message[];
   // sortedMessages: Message[]
-  newMessage: string;
+  newMessage?: string;
   messageLoading: boolean;
   templateDialogOpen: boolean;
   templates: Template[];
-  messagesEndRef: React.RefObject<HTMLDivElement>;
-  setNewMessage: (msg: string) => void;
+  template?: { content?: string } | null;
+  messagesEndRef?: React.RefObject<HTMLDivElement>;
+  setNewMessage?: (msg: string) => void;
   setTemplateDialogOpen: (open: boolean) => void;
   setNewChatDialogOpen: (open: boolean) => void;
-  handleSendMessage: () => void;
+  handleSendMessage?: () => void;
   handleMuteConversation: (contact: Contact) => void;
-  handleArchiveConversation: (contact: Contact) => void;
+  handleArchiveConversation?: (contact: Contact) => void;
   handleDeleteConversation: (contact: Contact) => void;
   handleSendTemplate: (templateId: string) => void;
 }
@@ -121,7 +131,7 @@ const ChatWindow: React.FC<ChatWindowProps> = ({
   handleSendTemplate,
   template,
 }) => {
-  const selectedPhone = selectedContact?.phoneNumber;
+  const selectedPhone = selectedContact?.phoneNumber || selectedContact?.phone;
   const selectedName = selectedContact?.name;
   const [open, setOpen] = useState(false);
 
@@ -213,7 +223,7 @@ const ChatWindow: React.FC<ChatWindowProps> = ({
   }, [template?.content, setMessage]);
 
 
-  const { mutate, isLoading, data } = useSendWhatsAppMessage();
+  const { mutate, isPending: isLoading, data } = useSendWhatsAppMessage();
 
   const isWindowOpen = useMemo(
     () => isMessagingWindowOpenFromMessages(sortedMessages),
@@ -232,8 +242,8 @@ const ChatWindow: React.FC<ChatWindowProps> = ({
     setMessage((prev: any[]) => [...(prev || []), optimistic]);
     mutate(
       {
-        userId: userId,
-        contacts: [{ phoneNumber: selectedPhone, name: selectedName }],
+        userId: userId || "",
+        contacts: [{ phoneNumber: selectedPhone || "", name: selectedName || "" }],
         message: textToSend,
         ...(selectedPhoneNumberId ? { phoneNumberId: selectedPhoneNumberId } : {}),
       },
@@ -281,7 +291,7 @@ const ChatWindow: React.FC<ChatWindowProps> = ({
             <div className="flex items-center gap-2">
               {isMobile && (
                 <button
-                  onClick={() => setMobileView("conversations")}
+                  onClick={() => setMobileView?.("conversations")}
                   className="text-lg  "
                 >
                   <ArrowLeft size={20} />
@@ -366,7 +376,7 @@ const ChatWindow: React.FC<ChatWindowProps> = ({
                   </DropdownMenuItem>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem
-                    onClick={() => handleArchiveConversation(selectedContact)}
+                    onClick={() => handleArchiveConversation?.(selectedContact)}
                   >
                     <Archive className="mr-2 h-4 w-4" />
                     <span>

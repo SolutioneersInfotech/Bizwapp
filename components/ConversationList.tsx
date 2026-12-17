@@ -42,27 +42,38 @@ interface Conversation {
   _id: string;
   phoneNumber: string;
   name: string;
-  unread?: boolean;
+  avatar?: string;
+  initials?: string;
+  createdAt?: string;
+  lastMessage?: string;
+  unread?: number | boolean;
+  muted?: boolean;
+  archived?: boolean;
 }
 
 interface ConversationListProps {
+  isMobile?: boolean;
+  setMobileView?: React.Dispatch<React.SetStateAction<"conversations" | "chat">>;
   searchQuery: string;
   setSearchQuery: (value: string) => void;
   activeTab: string;
   setActiveTab: (value: string) => void;
   loading: boolean;
   conversationHistory: Conversation[];
-  selectedContact: Conversation | null;
+  selectedContact: Conversation | Contact | null;
+  setSelectedPhone: React.Dispatch<React.SetStateAction<string | null>>;
+  setSelectedContact: React.Dispatch<React.SetStateAction<any>>;
+  setMessages?: React.Dispatch<React.SetStateAction<any[]>>;
   selectedContacts: string[];
   uniqueConversations: Conversation[];
   bulkMessageOpen: boolean;
   toggleContactSelection: (phone: string) => void;
-  handleContactSelect: (
+  handleContactSelect?: (
     conversation: Conversation,
     phone: string,
     name: string
   ) => void;
-  handleArchiveConversation: (conversation: Conversation) => void;
+  handleArchiveConversation: (conversation?: Conversation) => void;
   handleDeleteConversation: (conversation: Conversation) => void;
   handleMuteConversation: (conversation: Conversation) => void;
   setNewChatDialogOpen: (open: boolean) => void;
@@ -100,8 +111,8 @@ const ConversationList: React.FC<ConversationListProps> = ({
   //   }
   // }, [currentContact, selectedContact]);
 
-  const handleContactSelect = (contact: Contact, phone, name) => {
-    if (isMobile) setMobileView("chat");
+  const handleContactSelect = (contact: Conversation, phone: string, name: string) => {
+    if (isMobile && setMobileView) setMobileView("chat");
 
     unreadStatus(phone);
     setSelectedName(name);
@@ -176,7 +187,11 @@ const ConversationList: React.FC<ConversationListProps> = ({
               >
                 <ConversationItem
                   conversation={conversation}
-                  isActive={selectedContact?._id === conversation._id}
+                  isActive={
+                    selectedContact !== null &&
+                    "_id" in selectedContact &&
+                    selectedContact._id === conversation._id
+                  }
                   onSelect={() =>
                     handleContactSelect(
                       conversation,
@@ -206,6 +221,18 @@ const ConversationList: React.FC<ConversationListProps> = ({
 
 export default ConversationList;
 
+interface ConversationItemProps {
+  conversation: Conversation;
+  isActive: boolean;
+  onSelect: () => void;
+  isSelected: boolean;
+  onToggleSelect: () => void;
+  selectionMode: boolean;
+  onArchive: () => void;
+  onDelete: () => void;
+  onMute: () => void;
+}
+
 function ConversationItem({
   conversation,
   isActive,
@@ -216,7 +243,7 @@ function ConversationItem({
   onArchive,
   onDelete,
   onMute,
-}) {
+}: ConversationItemProps) {
   return (
     <div
       className={`flex cursor-pointer items-center gap-3 rounded-lg p-3 transition-colors ${
@@ -244,7 +271,7 @@ function ConversationItem({
           <p className="font-medium truncate">
             {conversation.name ? conversation.name : conversation.phoneNumber}
           </p>
-          {!conversation.unread > 0 && (
+          {!Number(conversation.unread) && conversation.createdAt && (
             <p className="text-xs text-muted-foreground">
               {new Date(conversation.createdAt).toLocaleTimeString([], {
                 hour: "2-digit",
@@ -257,7 +284,7 @@ function ConversationItem({
           {conversation.lastMessage}
         </p>
       </div>
-      {conversation.unread > 0 && (
+      {Number(conversation.unread) > 0 && (
         <Badge className="ml-auto bg-primary text-primary-foreground">
           New
         </Badge>

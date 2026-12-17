@@ -14,7 +14,7 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Input } from "@/components/ui/input";
-import useUploadMedia from "../../hooks/api/useUploadImage.ts";
+import useUploadMedia from "../../hooks/api/useUploadImage";
 import {
   Select,
   SelectContent,
@@ -24,14 +24,18 @@ import {
 } from "@/components/ui/select";
 import { PlusCircle, Trash2 } from "lucide-react";
 import { toast } from "react-toastify";
-import { useSendTemplateMutation } from "../../hooks/api/templateApproaval.ts";
-import useFacebookUpload from "../../hooks/api/useUploadMedia.ts";
+import { useSendTemplateMutation } from "../../hooks/api/templateApproaval";
+import useFacebookUpload from "../../hooks/api/useUploadMedia";
 import { useToast } from "@/hooks/use-toast";
 
 interface TemplateComponent {
   type: string;
   format?: string;
   text?: string;
+  example?: {
+    header_handle?: string;
+    [key: string]: unknown;
+  };
   buttons?: {
     type: string;
     text: string;
@@ -106,7 +110,7 @@ export default function CreateTemplateModal({
   const { uploadToFacebook, uploading, responseData } = useFacebookUpload();
   const [uploadSuccess, SetUploadSuccess] = useState(null);
 
-  const fileInputRef = useRef(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const handleButtonClick = () => {
     fileInputRef.current?.click(); // Trigger file input
@@ -119,8 +123,8 @@ export default function CreateTemplateModal({
     response: uploadMediaResponse,
   } = useUploadMedia();
 
-  const handleFileChange = async (event) => {
-    const file = event.target.files[0];
+  const handleFileChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
     if (file) {
       console.log("Selected file:", file);
       console.log("file,  fileType: file.type", file, file.type);
@@ -175,7 +179,7 @@ export default function CreateTemplateModal({
   const { mutate, status, isError, error } = useSendTemplateMutation();
   const isLoading = status === "pending";
 
-  const handleSubmit = (jsonInput) => {
+  const handleSubmit = (jsonInput: string) => {
     console.log("jsonInput", jsonInput); 
     mutate(jsonInput, {
       onSuccess: (response) => {
@@ -203,16 +207,21 @@ export default function CreateTemplateModal({
           // });
         }
       },
-      onError: (err) => {
+      onError: (err: unknown) => {
         console.log("error", err);
 
-        const error = err?.response?.data?.error || err?.data?.error || {}; // fallback
+        const apiErr = err as {
+          message?: string;
+          response?: { data?: { error?: { error_user_title?: string; error_user_msg?: string; message?: string } } };
+          data?: { error?: { error_user_title?: string; error_user_msg?: string; message?: string } };
+        };
+        const error = apiErr?.response?.data?.error || apiErr?.data?.error;
 
         const errorTitle = error?.error_user_title || "Error";
         const errorMessage =
           error?.error_user_msg ||
           error?.message ||
-          err?.message || // fallback for thrown Error objects
+          apiErr?.message ||
           "Something went wrong!";
 
         // toast.error(`❌ Error: ${errorMessage}`, {

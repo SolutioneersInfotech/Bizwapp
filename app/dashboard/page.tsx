@@ -30,13 +30,46 @@ import { Spinner } from "@/components/ui/spinner";
 import Link from "next/link";
 import getLatestMessages from "../../hooks/api/getRecentConversations";
 
+interface EngagementDataPoint {
+  date?: string;
+  sent: number;
+  delivered: number;
+}
+
+interface DashboardStats {
+  overview?: {
+    totalMessages?: number;
+    messagesGrowth?: number;
+    totalContacts?: number;
+    contactsGrowth?: number;
+  };
+  rates?: {
+    deliveryRate?: number;
+    deliveryGrowth?: number;
+    readRate?: number;
+    readGrowth?: number;
+  };
+  weekly?: EngagementDataPoint[];
+}
+
+interface RecentConversationItem {
+  id: string;
+  avatar?: string;
+  initials?: string;
+  name?: string;
+  phoneNumber?: string;
+  timestamp: string;
+  message?: string;
+  unread?: boolean;
+}
+
 export default function DashboardPage() {
   const router = useRouter();
   const { isAuthenticated, isLoading } = useAuth();
   const { analytics, refreshAnalytics } = useAnalytics();
-  const [stats, setStats] = useState(null);
-  const [userId, setUserId] = useState(null);
-  const [messages, setMessages] = useState([]);
+  const [stats, setStats] = useState<DashboardStats | null>(null);
+  const [userId, setUserId] = useState<string | null>(null);
+  const [messages, setMessages] = useState<RecentConversationItem[]>([]);
   const [loading, setLoading] = useState(true);
 
   const { data, isError } = useUser();
@@ -435,7 +468,7 @@ export default function DashboardPage() {
 //   )
 // }
 
-function EngagementChart({ data }) {
+function EngagementChart({ data }: { data?: EngagementDataPoint[] }) {
 
   console.log("data", data);
   

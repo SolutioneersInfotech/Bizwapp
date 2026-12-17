@@ -157,12 +157,12 @@ export function MarketingNavbar() {
               )}
             </div>
 
-            <a
+            <Link
               href="/#pricing"
               className="rounded-lg px-3 py-2 text-sm font-medium text-[#475569] hover:bg-slate-100 hover:text-[#0F172A]"
             >
               Pricing
-            </a>
+            </Link>
 
             {/* Resources Dropdown */}
             <div className="relative">
@@ -196,12 +196,12 @@ export function MarketingNavbar() {
               )}
             </div>
 
-            <a
+            <Link
               href="/#enterprise"
               className="rounded-lg px-3 py-2 text-sm font-medium text-[#475569] hover:bg-slate-100 hover:text-[#0F172A]"
             >
               Enterprise
-            </a>
+            </Link>
           </nav>
         </div>
 

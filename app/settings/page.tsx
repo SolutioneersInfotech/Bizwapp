@@ -94,7 +94,9 @@ export default function SettingsPage() {
   const [language, setLanguage] = useState("en");
   const [timeFormat, setTimeFormat] = useState("12h");
 
-  const handleChange = (e) => {
+  const handleChange = (
+    e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>
+  ) => {
     const { name, value } = e.target;
     setUser((prev) => ({
       ...prev,
@@ -681,7 +683,7 @@ export default function SettingsPage() {
   );
 }
 
-function CheckCircleIcon(props) {
+function CheckCircleIcon(props: React.SVGProps<SVGSVGElement>) {
   return (
     <svg
       {...props}

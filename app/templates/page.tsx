@@ -35,6 +35,21 @@ import { Spinner } from "../../components/ui/spinner";
 import { useQueryClient } from "@tanstack/react-query";
 import mapTwilioToMetaFormat from '../../hooks/api/mapTwilioToMetaFormat'
 
+interface WhatsAppTemplateItem {
+  id: string
+  name: string
+  category: string
+  status: string
+  content?: string
+  message?: string
+  updated?: string
+  usageCount?: number
+  components?: {
+    type?: string
+    text?: string
+  }[]
+}
+
 export default function TemplatesPage() {
 
   const queryClient = useQueryClient();
@@ -56,14 +71,14 @@ export default function TemplatesPage() {
 
   // Edit template dialog state
   const [editTemplateOpen, setEditTemplateOpen] = useState(false)
-  const [editingTemplate, setEditingTemplate] = useState(null)
+  const [editingTemplate, setEditingTemplate] = useState<WhatsAppTemplateItem | null>(null)
 
   // Delete confirmation dialog state
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false)
-  const [templateToDelete, setTemplateToDelete] = useState(null)
+  const [templateToDelete, setTemplateToDelete] = useState<WhatsAppTemplateItem | null>(null)
 
   const { data: whatsappTemplates , isLoading } = useWhatsAppTemplates();
-const [filteredTemplates, setFilteredTemplates] = useState([]);
+const [filteredTemplates, setFilteredTemplates] = useState<WhatsAppTemplateItem[]>([]);
 
 
 
@@ -73,7 +88,7 @@ const [filteredTemplates, setFilteredTemplates] = useState([]);
 useEffect(() => {
   if (!whatsappTemplates?.data) return;
 
-  let results = [...whatsappTemplates.data]; 
+  const results: WhatsAppTemplateItem[] = [...whatsappTemplates.data];
   let result = results;
 
   if (activeTab !== "all") {
@@ -88,7 +103,7 @@ useEffect(() => {
     console.log("Search Query:", query);
     result = result.filter(
       (template) =>
-        template.components[0].text.toLowerCase().includes(query) 
+        (template.components?.[0]?.text || template.name || "").toLowerCase().includes(query)
       // ||
         // template.category.toLowerCase().includes(query) ||
         // template.content.toLowerCase().includes(query)
@@ -106,7 +121,7 @@ useEffect(() => {
       await createTemplate({
         name: templateName,
         category: templateCategory,
-        content: templateContent,
+        message: templateContent,
         status: "Pending",
         updated: new Date().toISOString(),
         usageCount: 0,
@@ -137,7 +152,7 @@ useEffect(() => {
       await updateTemplate(editingTemplate.id, {
         name: templateName,
         category: templateCategory,
-        content: templateContent,
+        message: templateContent,
         updated: new Date().toISOString(),
       })
 
@@ -158,12 +173,12 @@ useEffect(() => {
     }
   }
 
-  const handleDuplicateTemplate = async (template) => {
+  const handleDuplicateTemplate = async (template: WhatsAppTemplateItem) => {
     try {
       await createTemplate({
         name: `${template.name} (Copy)`,
         category: template.category,
-        content: template.content,
+        message: template.content || template.message || "",
         status: "Pending",
         updated: new Date().toISOString(),
         usageCount: 0,
@@ -204,15 +219,15 @@ useEffect(() => {
     }
   }
 
-  const openEditDialog = (template) => {
+  const openEditDialog = (template: WhatsAppTemplateItem) => {
     setEditingTemplate(template)
     setTemplateName(template.name)
     setTemplateCategory(template.category)
-    setTemplateContent(template.content)
+    setTemplateContent(template.content || template.message || "")
     setEditTemplateOpen(true)
   }
 
-  const openDeleteDialog = (template) => {
+  const openDeleteDialog = (template: WhatsAppTemplateItem) => {
     setTemplateToDelete(template)
     setDeleteDialogOpen(true)
   }

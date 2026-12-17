@@ -22,14 +22,16 @@ interface TemplateData {
     
     
     return useMutation({
-      mutationFn: async (jsonInput: TemplateData) => {
+      mutationFn: async (jsonInput: TemplateData | string) => {
       const response = await fetch(API_URL, {
         method: "POST", 
         headers: {
           "Authorization": `Bearer ${accessToken}`,
           "Content-Type": "application/json"
         },
-        body: JSON.stringify(JSON.parse(jsonInput))
+        body: typeof jsonInput === "string"
+          ? JSON.stringify(JSON.parse(jsonInput))
+          : JSON.stringify(jsonInput)
       });
   
       const responseData = await response.json();

@@ -155,7 +155,7 @@ export default function GetCredentialsPage() {
                   <AlertCircle className="h-4 w-4" />
                   <AlertTitle>Important</AlertTitle>
                   <AlertDescription>
-                    Keep these credentials secure. You'll need them to configure your WhatsApp Business API integration.
+                    Keep these credentials secure. You&apos;ll need them to configure your WhatsApp Business API integration.
                   </AlertDescription>
                 </Alert>
 

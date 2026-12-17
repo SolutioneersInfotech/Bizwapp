@@ -36,7 +36,7 @@ const ProfileAvatar = () => {
     return ""
   }
 
-  const initials = getInitials(session?.user?.name, localUser?.firstName, localUser?.lastName)
+  const initials = getInitials(session?.user?.name ?? undefined, localUser?.firstName, localUser?.lastName)
 
   return (
     <div className="flex items-center gap-2">
