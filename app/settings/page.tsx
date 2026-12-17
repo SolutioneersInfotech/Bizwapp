@@ -41,6 +41,7 @@ import {
 import { useAuth } from "@/contexts/AuthContext";
 import { useWorkspace } from "@/contexts/WorkspaceContext";
 import { useToast } from "@/hooks/use-toast";
+import { WhatsAppAccountsManager } from "@/components/whatsapp/WhatsAppAccountsManager";
 import { useTheme } from "next-themes";
 
 const VALID_TABS = new Set(["profile", "notifications", "api", "appearance", "account"]);
@@ -468,73 +469,7 @@ function SettingsPageInner() {
 
         {/* API Settings */}
         <TabsContent value="api">
-          <Card>
-            <CardHeader>
-              <CardTitle>WhatsApp API Settings</CardTitle>
-              <CardDescription>
-                Configure your WhatsApp Business API credentials
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="space-y-2">
-                <Label htmlFor="phoneNumberId">Phone Number ID</Label>
-                <Input
-                  id="phoneNumberId"
-                  placeholder="Enter your Phone Number ID"
-                  value={phoneNumberId}
-                  onChange={(e) => setPhoneNumberId(e.target.value)}
-                />
-                <p className="text-xs text-muted-foreground">
-                  The ID of your WhatsApp Business phone number
-                </p>
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="whatsappBusinessAccountId">
-                  WhatsApp Business Account ID
-                </Label>
-                <Input
-                  id="whatsappBusinessAccountId"
-                  placeholder="Enter your WhatsApp Business Account ID"
-                  value={whatsappBusinessAccountId}
-                  onChange={(e) => setWhatsappBusinessAccountId(e.target.value)}
-                />
-                <p className="text-xs text-muted-foreground">
-                  The ID of your WhatsApp Business account
-                </p>
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="accessToken">Access Token</Label>
-                <Input
-                  id="accessToken"
-                  type="password"
-                  placeholder="Enter your Access Token"
-                  value={accessToken}
-                  onChange={(e) => setAccessToken(e.target.value)}
-                />
-                <p className="text-xs text-muted-foreground">
-                  Your WhatsApp Cloud API access token
-                </p>
-              </div>
-            </CardContent>
-            <CardFooter className="flex justify-between">
-              <Button variant="outline">Test Connection</Button>
-              <Button onClick={handleSaveApiSettings} disabled={isLoading}>
-                {isLoading ? (
-                  <>
-                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                    Saving...
-                  </>
-                ) : (
-                  <>
-                    <Save className="mr-2 h-4 w-4" />
-                    Save Changes
-                  </>
-                )}
-              </Button>
-            </CardFooter>
-          </Card>
+          <WhatsAppAccountsManager />
         </TabsContent>
 
         {/* Appearance Settings */}

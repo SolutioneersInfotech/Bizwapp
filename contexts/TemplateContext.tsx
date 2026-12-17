@@ -1,11 +1,15 @@
 "use client";
 
 import type React from "react";
-import { createContext, useContext, useState, useEffect, useCallback } from "react";
+import { createContext, useContext, useState, useCallback } from "react";
 import type { Template } from "@/lib/types";
 import { useAuth } from "./AuthContext";
-import { apiFetch } from "@/lib/api";
-import { useToast } from "@/hooks/use-toast";
+import {
+  createWorkspaceTemplate,
+  deleteWorkspaceTemplate,
+  fetchWorkspaceTemplates,
+  updateWorkspaceTemplate,
+} from "@/lib/whatsapp-accounts";
 
 interface TemplateContextType {
   templates: Template[];
@@ -22,43 +26,41 @@ export const TemplateProvider = ({ children }: { children: React.ReactNode }) =>
   const [templates, setTemplates] = useState<Template[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const { isAuthenticated } = useAuth();
-  const { toast } = useToast();
-
-  useEffect(() => {
-    const savedTemplates = localStorage.getItem("whatsapp_templates");
-    if (savedTemplates) {
-      try {
-        setTemplates(JSON.parse(savedTemplates));
-      } catch {
-        localStorage.removeItem("whatsapp_templates");
-      }
-    }
-  }, []);
-
-  useEffect(() => {
-    if (templates.length > 0) {
-      localStorage.setItem("whatsapp_templates", JSON.stringify(templates));
-    }
-  }, [templates]);
 
   const fetchTemplates = useCallback(async () => {
     if (!isAuthenticated) return;
-
     setIsLoading(true);
     try {
-      const data = await apiFetch<{ data?: any[] }>("/api/auth/getAllTemplates");
-      if (Array.isArray(data?.data)) {
-        const mapped: Template[] = data.data.map((t: any) => ({
-          id: t.id || t.name,
+      const res = await fetchWorkspaceTemplates();
+      if (Array.isArray(res?.data)) {
+        const mapped: Template[] = res.data.map((t) => ({
+          id: t._id || t.name,
           name: t.name,
           category: t.category || "MARKETING",
           message:
-            t.components?.find((c: any) => c.type === "BODY")?.text || "",
-          status: t.status || "Pending",
-          updated: new Date().toISOString(),
+            t.components?.find((c) => c.type?.toUpperCase() === "BODY")?.text || "",
+          status:
+            t.status?.toUpperCase() === "APPROVED"
+              ? "Approved"
+              : t.status?.toUpperCase() === "REJECTED"
+                ? "Rejected"
+                : "Pending",
+          updated: t.updatedAt || t.lastSyncedAt || new Date().toISOString(),
           usageCount: 0,
           language: t.language || "en_US",
-          components: t.components || [],
+          components: (t.components || []).map((c) => {
+            const lower = (c.type || "body").toLowerCase();
+            const mappedType: "header" | "body" | "footer" | "button" =
+              lower === "header" || lower === "footer"
+                ? lower
+                : lower === "buttons" || lower === "button"
+                  ? "button"
+                  : "body";
+            return {
+              type: mappedType,
+              text: c.text,
+            };
+          }),
         }));
         setTemplates(mapped);
       }
@@ -72,20 +74,16 @@ export const TemplateProvider = ({ children }: { children: React.ReactNode }) =>
   const createTemplate = async (template: Omit<Template, "id">) => {
     setIsLoading(true);
     try {
-      const newTemplate: Template = {
-        ...template,
-        id: `template_${Date.now()}`,
-        updated: new Date().toISOString(),
-        usageCount: 0,
-      };
-      setTemplates((prev) => [...prev, newTemplate]);
-    } catch (error) {
-      console.error("Error creating template:", error);
-      toast({
-        title: "Failed to create template",
-        description: "There was an error creating your template. Please try again.",
-        variant: "destructive",
+      await createWorkspaceTemplate({
+        name: template.name,
+        category: template.category || "UTILITY",
+        language: template.language || "en_US",
+        components:
+          template.components && template.components.length > 0
+            ? template.components
+            : [{ type: "BODY", text: template.message }],
       });
+      await fetchTemplates();
     } finally {
       setIsLoading(false);
     }
@@ -94,17 +92,14 @@ export const TemplateProvider = ({ children }: { children: React.ReactNode }) =>
   const updateTemplate = async (id: string, template: Partial<Template>) => {
     setIsLoading(true);
     try {
-      setTemplates((prev) =>
-        prev.map((t) =>
-          t.id === id ? { ...t, ...template, updated: new Date().toISOString() } : t
-        )
-      );
-      toast({
-        title: "Template updated",
-        description: "Your template has been updated successfully.",
+      await updateWorkspaceTemplate(id, {
+        category: template.category,
+        components:
+          template.components && template.components.length > 0
+            ? template.components
+            : [{ type: "BODY", text: template.message || "" }],
       });
-    } catch (error) {
-      console.error("Error updating template:", error);
+      await fetchTemplates();
     } finally {
       setIsLoading(false);
     }
@@ -113,13 +108,8 @@ export const TemplateProvider = ({ children }: { children: React.ReactNode }) =>
   const deleteTemplate = async (id: string) => {
     setIsLoading(true);
     try {
-      setTemplates((prev) => prev.filter((t) => t.id !== id));
-      toast({
-        title: "Template deleted",
-        description: "Your template has been deleted successfully.",
-      });
-    } catch (error) {
-      console.error("Error deleting template:", error);
+      await deleteWorkspaceTemplate(id);
+      await fetchTemplates();
     } finally {
       setIsLoading(false);
     }

@@ -62,6 +62,10 @@ describe("B04-B WhatsApp Business Frontend Integration", () => {
     const root = process.cwd();
     const waLib = fs.readFileSync(path.join(root, "lib/whatsapp-accounts.ts"), "utf8");
     const wsSettings = fs.readFileSync(path.join(root, "app/settings/workspace/page.tsx"), "utf8");
+    const waManager = fs.readFileSync(
+      path.join(root, "components/whatsapp/WhatsAppAccountsManager.tsx"),
+      "utf8",
+    );
     const callbackPage = fs.readFileSync(path.join(root, "app/whatsapp/callback/page.tsx"), "utf8");
     const chatArea = fs.readFileSync(path.join(root, "components/ChatArea.tsx"), "utf8");
     const msgCtx = fs.readFileSync(path.join(root, "contexts/MessageContext.tsx"), "utf8");
@@ -71,11 +75,12 @@ describe("B04-B WhatsApp Business Frontend Integration", () => {
     assert.ok(callbackPage.includes("completeWhatsAppEmbeddedSignup"));
     assert.ok(callbackPage.includes("access_denied"));
 
-    assert.ok(wsSettings.includes("startWhatsAppEmbeddedSignup"));
-    assert.ok(wsSettings.includes("checkWhatsAppAccountHealth"));
-    assert.ok(wsSettings.includes("setDefaultWhatsAppAccount"));
-    assert.ok(wsSettings.includes("disconnectWhatsAppAccount"));
-    assert.ok(wsSettings.includes("syncWorkspaceTemplates"));
+    assert.ok(wsSettings.includes("WhatsAppAccountsManager"));
+    assert.ok(waManager.includes("startWhatsAppEmbeddedSignup"));
+    assert.ok(waManager.includes("checkWhatsAppAccountHealth"));
+    assert.ok(waManager.includes("setDefaultWhatsAppAccount"));
+    assert.ok(waManager.includes("disconnectWhatsAppAccount"));
+    assert.ok(waManager.includes("syncWorkspaceTemplates"));
 
     assert.ok(chatArea.includes("Sending WhatsApp number"));
     assert.ok(chatArea.includes("24-hour customer service window is closed"));
