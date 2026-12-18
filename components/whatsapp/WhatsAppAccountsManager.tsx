@@ -18,6 +18,7 @@ import { useWorkspace } from "@/contexts/WorkspaceContext";
 import { useToast } from "@/hooks/use-toast";
 import {
   checkWhatsAppAccountHealth,
+  connectTwilioByocAccount,
   disconnectWhatsAppAccount,
   fetchWhatsAppAccounts,
   setDefaultWhatsAppAccount,
@@ -28,6 +29,17 @@ import {
 } from "@/lib/whatsapp-accounts";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -60,6 +72,14 @@ export function WhatsAppAccountsManager({ compact = false }: { compact?: boolean
   const [busyAccountId, setBusyAccountId] = useState<string | null>(null);
   const [disconnectTarget, setDisconnectTarget] = useState<WhatsAppAccountSummary | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+
+  const [twilioOpen, setTwilioOpen] = useState(false);
+  const [twilioSid, setTwilioSid] = useState("");
+  const [twilioToken, setTwilioToken] = useState("");
+  const [twilioSender, setTwilioSender] = useState("");
+  const [twilioName, setTwilioName] = useState("");
+  const [twilioSandbox, setTwilioSandbox] = useState(false);
+  const [connectingTwilio, setConnectingTwilio] = useState(false);
 
   const loadAccounts = useCallback(async () => {
     if (!activeWorkspace) return;
@@ -194,6 +214,39 @@ export function WhatsAppAccountsManager({ compact = false }: { compact?: boolean
     }
   };
 
+  const handleConnectTwilio = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setConnectingTwilio(true);
+    try {
+      await connectTwilioByocAccount({
+        accountSid: twilioSid.trim(),
+        authToken: twilioToken.trim(),
+        senderNumber: twilioSandbox ? (twilioSender.trim() || "+14155238886") : twilioSender.trim() || undefined,
+        friendlyName: twilioName.trim() || undefined,
+        isSandbox: twilioSandbox,
+      });
+      await Promise.all([loadAccounts(), refreshWhatsAppAccounts()]);
+      setTwilioOpen(false);
+      setTwilioSid("");
+      setTwilioToken("");
+      setTwilioSender("");
+      setTwilioName("");
+      setTwilioSandbox(false);
+      toast({
+        title: twilioSandbox ? "Twilio Sandbox connected (Test Only)" : "Twilio BYOC connected",
+        description: "Credentials validated and encrypted on the server.",
+      });
+    } catch (err: any) {
+      toast({
+        title: "Twilio connection failed",
+        description: err?.message || "Could not validate Twilio credentials.",
+        variant: "destructive",
+      });
+    } finally {
+      setConnectingTwilio(false);
+    }
+  };
+
   const activeAccounts = accounts.filter((a) => a.status === "active");
   const disconnectedAccounts = accounts.filter((a) => a.status === "disconnected");
 
@@ -248,20 +301,30 @@ export function WhatsAppAccountsManager({ compact = false }: { compact?: boolean
             )}
 
             {canAdmin && (
-              <Button
-                type="button"
-                size="sm"
-                disabled={connecting}
-                onClick={() => void handleConnectWhatsApp()}
-                className="bg-[#00875A] text-white hover:bg-[#064E3B]"
-              >
-                {connecting ? (
-                  <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <Plus className="mr-1.5 h-3.5 w-3.5" />
-                )}
-                {connecting ? "Redirecting..." : "Connect WhatsApp"}
-              </Button>
+              <>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setTwilioOpen(true)}
+                >
+                  Connect Twilio (BYOC)
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={connecting}
+                  onClick={() => void handleConnectWhatsApp()}
+                  className="bg-[#00875A] text-white hover:bg-[#064E3B]"
+                >
+                  {connecting ? (
+                    <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Plus className="mr-1.5 h-3.5 w-3.5" />
+                  )}
+                  {connecting ? "Redirecting..." : "Connect Meta WhatsApp"}
+                </Button>
+              </>
             )}
           </div>
         </div>
@@ -356,6 +419,14 @@ export function WhatsAppAccountsManager({ compact = false }: { compact?: boolean
                       <span className="text-sm font-semibold text-[#0F172A]">
                         {acc.verifiedName || acc.displayPhoneNumber || acc.phoneNumberId}
                       </span>
+                      <Badge variant="outline" className="border-[#E2E8F0] bg-[#F8FAFC] text-[#0F172A]">
+                        {acc.provider === "twilio" ? "Twilio BYOC" : "Meta Cloud API"}
+                      </Badge>
+                      {acc.isSandbox && (
+                        <Badge className="bg-amber-100 text-amber-800 hover:bg-amber-100">
+                          Sandbox (Test Only)
+                        </Badge>
+                      )}
                       {acc.isDefault && (
                         <Badge className="bg-[#D1FAE5] text-[#064E3B] hover:bg-[#D1FAE5]">
                           Default
@@ -521,6 +592,91 @@ export function WhatsAppAccountsManager({ compact = false }: { compact?: boolean
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      <Dialog open={twilioOpen} onOpenChange={setTwilioOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Connect Twilio WhatsApp (BYOC)</DialogTitle>
+            <DialogDescription>
+              Bring your own Twilio Account SID and Auth Token. Credentials are validated and
+              encrypted at rest on the server. Twilio billing remains on your Twilio account.
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={(e) => void handleConnectTwilio(e)} className="space-y-4">
+            <div className="space-y-1.5">
+              <Label htmlFor="twilio-sid">Twilio Account SID</Label>
+              <Input
+                id="twilio-sid"
+                required
+                value={twilioSid}
+                onChange={(e) => setTwilioSid(e.target.value)}
+                placeholder="ACxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="twilio-token">Twilio Auth Token</Label>
+              <Input
+                id="twilio-token"
+                type="password"
+                required
+                value={twilioToken}
+                onChange={(e) => setTwilioToken(e.target.value)}
+                placeholder="Enter Twilio Auth Token"
+              />
+            </div>
+            <div className="flex items-center justify-between rounded-lg border border-amber-200 bg-amber-50/70 p-3">
+              <div>
+                <Label htmlFor="twilio-sandbox" className="text-xs font-semibold text-amber-900">
+                  Test-Only Twilio Sandbox
+                </Label>
+                <p className="text-[11px] text-amber-800">
+                  Restricted to joined sandbox participants only. Not for production traffic.
+                </p>
+              </div>
+              <Switch
+                id="twilio-sandbox"
+                checked={twilioSandbox}
+                onCheckedChange={(checked) => {
+                  setTwilioSandbox(checked);
+                  if (checked && !twilioSender) setTwilioSender("+14155238886");
+                }}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="twilio-sender">
+                WhatsApp Sender Number {twilioSandbox ? "(Sandbox)" : "(Optional if auto-discovered)"}
+              </Label>
+              <Input
+                id="twilio-sender"
+                value={twilioSender}
+                onChange={(e) => setTwilioSender(e.target.value)}
+                placeholder={twilioSandbox ? "+14155238886" : "+15551234567"}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="twilio-name">Display Label (Optional)</Label>
+              <Input
+                id="twilio-name"
+                value={twilioName}
+                onChange={(e) => setTwilioName(e.target.value)}
+                placeholder="Support Twilio Sender"
+              />
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setTwilioOpen(false)}>
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                disabled={connectingTwilio}
+                className="bg-[#00875A] text-white hover:bg-[#064E3B]"
+              >
+                {connectingTwilio ? "Validating..." : "Validate & Connect"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

@@ -8,11 +8,28 @@ export {
   validateTemplateDraft,
 } from "./whatsapp-helpers";
 
+export interface WhatsAppProviderCapabilities {
+  provider: "meta" | "twilio";
+  label: string;
+  textMessaging: boolean;
+  templateMessaging: boolean;
+  templateCreate: boolean;
+  templateEdit: boolean;
+  templateDelete: boolean;
+  templateSync: boolean;
+  mediaMessaging: boolean;
+  embeddedSignup: boolean;
+  sandboxOnly: boolean;
+}
+
 export interface WhatsAppAccountSummary {
   id: string;
   workspaceId: string;
+  provider?: "meta" | "twilio";
+  isSandbox?: boolean;
   wabaId: string;
   phoneNumberId: string;
+  senderAddress?: string;
   businessId?: string;
   displayPhoneNumber?: string;
   verifiedName?: string;
@@ -27,6 +44,7 @@ export interface WhatsAppAccountSummary {
   healthStatus: "unknown" | "healthy" | "degraded" | "invalid_token";
   lastHealthCheckAt?: string | null;
   lastError?: string | null;
+  capabilities?: WhatsAppProviderCapabilities;
 }
 
 export interface WhatsAppTemplateButton {
@@ -104,6 +122,22 @@ export async function completeWhatsAppEmbeddedSignup(payload: {
 }) {
   return apiFetch<{ accounts: WhatsAppAccountSummary[] }>(
     "/api/auth/whatsapp/embedded-signup/complete",
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+    },
+  );
+}
+
+export async function connectTwilioByocAccount(payload: {
+  accountSid: string;
+  authToken: string;
+  senderNumber?: string;
+  friendlyName?: string;
+  isSandbox?: boolean;
+}) {
+  return apiFetch<{ accounts: WhatsAppAccountSummary[] }>(
+    "/api/auth/whatsapp/twilio/connect",
     {
       method: "POST",
       body: JSON.stringify(payload),

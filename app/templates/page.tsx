@@ -222,6 +222,14 @@ export default function TemplatesPage() {
     return map;
   }, [accounts]);
 
+  const hasMetaCreateSupport = useMemo(() => {
+    if (wabaFilter !== "all") {
+      const selected = accountByWaba.get(wabaFilter);
+      return selected ? (selected.provider || "meta") === "meta" : true;
+    }
+    return accounts.some((a) => (a.provider || "meta") === "meta");
+  }, [accounts, wabaFilter, accountByWaba]);
+
   return (
     <div className="mx-auto max-w-7xl space-y-6 p-4 sm:p-6 lg:p-8">
       <div className="flex flex-wrap items-start justify-between gap-4">
@@ -250,17 +258,19 @@ export default function TemplatesPage() {
                 <RefreshCw className={`mr-1.5 h-4 w-4 ${syncing ? "animate-spin" : ""}`} />
                 {syncing ? "Syncing..." : "Sync from Meta"}
               </Button>
-              <Button
-                type="button"
-                onClick={() => {
-                  setEditingTemplate(null);
-                  setModalOpen(true);
-                }}
-                className="bg-[#00875A] text-white hover:bg-[#064E3B]"
-              >
-                <Plus className="mr-1.5 h-4 w-4" />
-                New Template
-              </Button>
+              {hasMetaCreateSupport && (
+                <Button
+                  type="button"
+                  onClick={() => {
+                    setEditingTemplate(null);
+                    setModalOpen(true);
+                  }}
+                  className="bg-[#00875A] text-white hover:bg-[#064E3B]"
+                >
+                  <Plus className="mr-1.5 h-4 w-4" />
+                  New Template
+                </Button>
+              )}
             </>
           )}
         </div>
@@ -447,35 +457,41 @@ export default function TemplatesPage() {
 
                       {canAdmin && (
                         <div className="flex items-center gap-1">
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            disabled={!canEdit}
-                            title={
-                              canEdit
-                                ? "Edit and resubmit template"
-                                : "Pending templates cannot be edited until Meta review completes"
-                            }
-                            onClick={() => {
-                              setEditingTemplate(tpl);
-                              setModalOpen(true);
-                            }}
-                            className="h-8 text-xs"
-                          >
-                            <Edit className="mr-1 h-3.5 w-3.5" />
-                            Edit
-                          </Button>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => setDeleteTarget(tpl)}
-                            className="h-8 text-xs text-rose-600 hover:bg-rose-50 hover:text-rose-700"
-                          >
-                            <Trash2 className="mr-1 h-3.5 w-3.5" />
-                            Delete
-                          </Button>
+                          {(wabaAcc?.provider || "meta") === "meta" ? (
+                            <>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                disabled={!canEdit}
+                                title={
+                                  canEdit
+                                    ? "Edit and resubmit template"
+                                    : "Pending templates cannot be edited until Meta review completes"
+                                }
+                                onClick={() => {
+                                  setEditingTemplate(tpl);
+                                  setModalOpen(true);
+                                }}
+                                className="h-8 text-xs"
+                              >
+                                <Edit className="mr-1 h-3.5 w-3.5" />
+                                Edit
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => setDeleteTarget(tpl)}
+                                className="h-8 text-xs text-rose-600 hover:bg-rose-50 hover:text-rose-700"
+                              >
+                                <Trash2 className="mr-1 h-3.5 w-3.5" />
+                                Delete
+                              </Button>
+                            </>
+                          ) : (
+                            <span className="text-[11px] text-[#64748B]">Managed in Twilio</span>
+                          )}
                         </div>
                       )}
                     </div>

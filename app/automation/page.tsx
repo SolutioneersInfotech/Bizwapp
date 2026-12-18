@@ -23,6 +23,7 @@ import {
 } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
+import { useWorkspace } from "@/contexts/WorkspaceContext";
 import usePrefetchQuery from "../../hooks/api/useFetchQuery";
 import {
   AlertCircle,
@@ -70,6 +71,7 @@ interface AutomationFormData {
   intervalNumber: number;
   intervalUnit: "minutes" | "hours" | "days" | "seconds";
   templateName: string;
+  phoneNumberId?: string;
 }
 
 interface AutomationConfig extends AutomationFormData {
@@ -86,6 +88,7 @@ interface AutomationConfig extends AutomationFormData {
 }
 
 export default function AutomationPage() {
+  const { whatsappAccounts } = useWorkspace();
   const [formData, setFormData] = useState<AutomationFormData>({
     configName: "",
     googleSheetUrl: "",
@@ -93,6 +96,7 @@ export default function AutomationPage() {
     intervalNumber: 1,
     intervalUnit: "hours",
     templateName: "",
+    phoneNumberId: "",
   });
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitStatus, setSubmitStatus] = useState<
@@ -207,6 +211,7 @@ export default function AutomationPage() {
             },
           }),
           templateName: formData.templateName,
+          ...(formData.phoneNumberId ? { phoneNumberId: formData.phoneNumberId } : {}),
           createdAt: new Date().toISOString(),
         };
 
@@ -237,6 +242,7 @@ export default function AutomationPage() {
             },
           }),
           templateName: formData.templateName,
+          ...(formData.phoneNumberId ? { phoneNumberId: formData.phoneNumberId } : {}),
           createdAt: new Date().toISOString(),
           status: "active",
         };
@@ -687,6 +693,35 @@ export default function AutomationPage() {
                         </p>
                       )}
                     </div>
+
+                    {whatsappAccounts.length > 0 && (
+                      <div className="space-y-2">
+                        <Label htmlFor="phoneNumberId">WhatsApp Sender / Provider</Label>
+                        <Select
+                          value={formData.phoneNumberId || "default"}
+                          onValueChange={(value) =>
+                            setFormData({
+                              ...formData,
+                              phoneNumberId: value === "default" ? "" : value,
+                            })
+                          }
+                        >
+                          <SelectTrigger id="phoneNumberId">
+                            <SelectValue placeholder="Workspace Default Sender" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="default">Workspace Default Sender</SelectItem>
+                            {whatsappAccounts.map((acc) => (
+                              <SelectItem key={acc.id} value={acc.phoneNumberId}>
+                                {acc.verifiedName || acc.displayPhoneNumber || acc.phoneNumberId} (
+                                {acc.provider === "twilio" ? "Twilio BYOC" : "Meta"}
+                                {acc.isSandbox ? " · Sandbox" : ""})
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    )}
 
                     {/* Submit Status */}
                     {submitStatus === "success" && (
