@@ -7,11 +7,17 @@ import {
   Building2,
   Check,
   ChevronsUpDown,
+  HelpCircle,
+  Laptop,
   LogOut,
+  Moon,
+  Palette,
   Settings,
   ShieldCheck,
+  Sun,
   User,
 } from "lucide-react";
+import { useTheme } from "next-themes";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
   DropdownMenu,
@@ -38,6 +44,7 @@ export function SidebarUserMenu({ onNavigate }: SidebarUserMenuProps) {
   const router = useRouter();
   const { user, isLoading: authLoading, logout } = useAuth();
   const { workspaces, activeWorkspace, activeRole, switchWorkspace } = useWorkspace();
+  const { theme, setTheme } = useTheme();
   const { toast } = useToast();
   const [signingOut, setSigningOut] = useState(false);
 
@@ -162,7 +169,47 @@ export function SidebarUserMenu({ onNavigate }: SidebarUserMenuProps) {
                   <span>Workspace &amp; Team</span>
                 </Link>
               </DropdownMenuItem>
+              <DropdownMenuItem asChild>
+                <Link
+                  href="/help-support"
+                  onClick={onNavigate}
+                  className="flex items-center gap-2 cursor-pointer"
+                >
+                  <HelpCircle className="h-4 w-4" />
+                  <span>Help &amp; Support</span>
+                </Link>
+              </DropdownMenuItem>
             </DropdownMenuGroup>
+
+            <DropdownMenuSeparator />
+            <DropdownMenuSub>
+              <DropdownMenuSubTrigger className="flex items-center gap-2 cursor-pointer">
+                <Palette className="h-4 w-4" />
+                <span>Theme</span>
+              </DropdownMenuSubTrigger>
+              <DropdownMenuSubContent className="w-40">
+                {[
+                  { id: "light", label: "Light", icon: Sun },
+                  { id: "dark", label: "Dark", icon: Moon },
+                  { id: "system", label: "System", icon: Laptop },
+                ].map((opt) => {
+                  const Icon = opt.icon;
+                  return (
+                    <DropdownMenuItem
+                      key={opt.id}
+                      onSelect={() => setTheme(opt.id)}
+                      className="flex items-center justify-between cursor-pointer"
+                    >
+                      <span className="flex items-center gap-2">
+                        <Icon className="h-3.5 w-3.5" />
+                        {opt.label}
+                      </span>
+                      {theme === opt.id && <Check className="h-3.5 w-3.5 text-[#00875A]" />}
+                    </DropdownMenuItem>
+                  );
+                })}
+              </DropdownMenuSubContent>
+            </DropdownMenuSub>
 
             {workspaces.length > 0 && (
               <>

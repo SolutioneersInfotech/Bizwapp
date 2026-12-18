@@ -26,9 +26,14 @@ interface WorkspaceContextType {
   activeWorkspaceId: string | null;
   activeRole: WorkspaceRole | null;
   whatsappAccounts: WhatsAppAccountSummary[];
+  whatsappAccountsLoaded: boolean;
+  whatsappAccountsLoading: boolean;
+  whatsappAccountsError: string | null;
   selectedPhoneNumberId: string | null;
   setSelectedPhoneNumberId: (phoneNumberId: string | null) => void;
   refreshWhatsAppAccounts: () => Promise<void>;
+  onboardingModalOpen: boolean;
+  setOnboardingModalOpen: (open: boolean) => void;
   workspaceEpoch: number;
   isLoading: boolean;
   error: string | null;
@@ -51,6 +56,10 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     getActiveWorkspaceId(),
   );
   const [whatsappAccounts, setWhatsappAccounts] = useState<WhatsAppAccountSummary[]>([]);
+  const [whatsappAccountsLoaded, setWhatsappAccountsLoaded] = useState(false);
+  const [whatsappAccountsLoading, setWhatsappAccountsLoading] = useState(false);
+  const [whatsappAccountsError, setWhatsappAccountsError] = useState<string | null>(null);
+  const [onboardingModalOpen, setOnboardingModalOpen] = useState(false);
   const [selectedPhoneNumberId, setSelectedPhoneNumberId] = useState<string | null>(null);
   const [workspaceEpoch, setWorkspaceEpoch] = useState(0);
   const [isLoading, setIsLoading] = useState(false);
@@ -59,6 +68,8 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   const resetClientCaches = useCallback(() => {
     clearWorkspaceClientCaches();
     setWhatsappAccounts([]);
+    setWhatsappAccountsLoaded(false);
+    setWhatsappAccountsError(null);
     setSelectedPhoneNumberId(null);
     void queryClient.cancelQueries();
     queryClient.clear();
@@ -68,21 +79,29 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   const refreshWhatsAppAccounts = useCallback(async () => {
     if (!isAuthenticated) {
       setWhatsappAccounts([]);
+      setWhatsappAccountsLoaded(false);
+      setWhatsappAccountsError(null);
       setSelectedPhoneNumberId(null);
       return;
     }
+    setWhatsappAccountsLoading(true);
+    setWhatsappAccountsError(null);
     try {
       const accounts = await fetchWhatsAppAccounts();
       setWhatsappAccounts(accounts);
+      setWhatsappAccountsLoaded(true);
       const defaultAcc = accounts.find((a) => a.isDefault) || accounts[0] || null;
       setSelectedPhoneNumberId((prev) =>
         prev && accounts.some((a) => a.phoneNumberId === prev)
           ? prev
           : defaultAcc?.phoneNumberId || null,
       );
-    } catch {
-      setWhatsappAccounts([]);
-      setSelectedPhoneNumberId(null);
+    } catch (err: any) {
+      // Never interpret failed account requests as disconnected status
+      setWhatsappAccountsError(err?.message || "Failed to verify WhatsApp accounts");
+      setWhatsappAccountsLoaded(false);
+    } finally {
+      setWhatsappAccountsLoading(false);
     }
   }, [isAuthenticated]);
 
@@ -188,9 +207,14 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         activeWorkspaceId: activeWorkspace?.id || activeWorkspaceIdState,
         activeRole,
         whatsappAccounts,
+        whatsappAccountsLoaded,
+        whatsappAccountsLoading,
+        whatsappAccountsError,
         selectedPhoneNumberId,
         setSelectedPhoneNumberId,
         refreshWhatsAppAccounts,
+        onboardingModalOpen,
+        setOnboardingModalOpen,
         workspaceEpoch,
         isLoading,
         error,

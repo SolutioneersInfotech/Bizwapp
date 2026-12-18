@@ -41,6 +41,28 @@ import usePostData from "@/hooks/api/usePostData";
 import { useEffect, useState } from "react";
 import NewChatDialog from "./newChat";
 import CreateTemplateModal from "@/app/templates/create-template-modal";
+import { WorkspaceOnboardingModal } from "@/components/whatsapp/WorkspaceOnboardingModal";
+
+function getBreadcrumbLabel(pathname: string | null): string {
+  if (!pathname || pathname === "/dashboard") return "Dashboard";
+  const segment = pathname.split("/").filter(Boolean)[0] || "Dashboard";
+  const labels: Record<string, string> = {
+    dashboard: "Dashboard",
+    inbox: "Team Inbox",
+    conversations: "Conversations",
+    contacts: "Contacts",
+    templates: "Templates",
+    campaigns: "Campaigns",
+    automation: "Automation",
+    analytics: "Analytics",
+    reports: "Reports",
+    notifications: "Notifications",
+    settings: "Settings",
+    profile: "Profile",
+    help: "Help & Support",
+  };
+  return labels[segment] || segment.charAt(0).toUpperCase() + segment.slice(1);
+}
 import { useQueryClient } from "@tanstack/react-query";
 import useSendWhatsAppMessage from "@/hooks/api/useSendWhatsAppMessage ";
 import { useToast } from "@/hooks/use-toast";
@@ -403,22 +425,41 @@ export default function ClientLayout({
 
           {/* Main content column */}
           <div className="flex flex-1 flex-col min-w-0 overflow-hidden">
-            <header className="md:hidden sticky top-0 z-30 flex h-14 shrink-0 items-center justify-between border-b bg-background/95 backdrop-blur px-4">
-              <Button
-                variant="ghost"
-                size="icon"
-                aria-label="Open navigation menu"
-                onClick={() => setIsSidebarOpen(true)}
-              >
-                <PanelLeft className="h-5 w-5" />
-              </Button>
-              <Link href="/dashboard" className="text-sm font-semibold text-[#0F172A]">
-                BizWapp
-              </Link>
-              <div className="w-9" aria-hidden="true" />
+            <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center justify-between border-b bg-background/95 backdrop-blur px-4 lg:px-6">
+              <div className="flex items-center gap-3 min-w-0">
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="md:hidden shrink-0"
+                  aria-label="Open navigation menu"
+                  onClick={() => setIsSidebarOpen(true)}
+                >
+                  <PanelLeft className="h-5 w-5" />
+                </Button>
+                <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-sm min-w-0">
+                  <Link
+                    href="/dashboard"
+                    className="font-medium text-muted-foreground hover:text-foreground transition-colors hidden sm:inline"
+                  >
+                    BizWapp
+                  </Link>
+                  <span className="text-muted-foreground/60 hidden sm:inline">/</span>
+                  <span className="font-semibold text-foreground truncate">
+                    {getBreadcrumbLabel(pathname)}
+                  </span>
+                </nav>
+              </div>
+              <div className="flex items-center gap-2">
+                <Button variant="ghost" size="icon" asChild aria-label="Notifications">
+                  <Link href="/notifications">
+                    <Bell className="h-4 w-4" />
+                  </Link>
+                </Button>
+              </div>
             </header>
 
             <main className="flex-1 overflow-y-auto">
+            <WorkspaceOnboardingModal />
             <NewChatDialog
               open={newChatDialogOpen}
               onOpenChange={setNewChatDialogOpen}

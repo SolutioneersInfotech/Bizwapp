@@ -95,7 +95,15 @@ const mainMenuItems = [
 
 export function AppSidebar() {
   const pathname = usePathname(); // Get current route
-  const { canWrite, activeRole } = useWorkspace();
+  const {
+    canWrite,
+    activeRole,
+    whatsappAccounts,
+    whatsappAccountsLoaded,
+    whatsappAccountsError,
+    setOnboardingModalOpen,
+  } = useWorkspace();
+  const activeAccount = whatsappAccounts.find((a) => a.isDefault) || whatsappAccounts[0] || null;
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [newChatDialogOpen, setNewChatDialogOpen] = useState(false);
   const [newChatPhone, setNewChatPhone] = useState("");
@@ -333,24 +341,50 @@ export function AppSidebar() {
         )}
       </SidebarContent>
       <SidebarFooter className="p-2">
-        <SidebarMenu>
-          <SidebarMenuItem>
-            <SidebarMenuButton asChild tooltip="Notifications">
-              <Link href="/notifications">
-                <Bell className="h-4 w-4" />
-                <span>Notifications</span>
+        <div className="mb-1.5 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-2 text-xs">
+          <div className="flex items-center justify-between gap-2">
+            <span className="flex items-center gap-1.5 font-medium text-[#0F172A]">
+              <span
+                className={`h-2 w-2 rounded-full ${
+                  whatsappAccountsError
+                    ? "bg-amber-500"
+                    : activeAccount
+                      ? activeAccount.isSandbox
+                        ? "bg-amber-500"
+                        : "bg-[#10B981]"
+                      : "bg-slate-300"
+                }`}
+              />
+              {whatsappAccountsError
+                ? "Status Unavailable"
+                : activeAccount
+                  ? activeAccount.provider === "twilio"
+                    ? activeAccount.isSandbox
+                      ? "Twilio Sandbox"
+                      : "Twilio BYOC"
+                    : "Meta Connected"
+                  : whatsappAccountsLoaded
+                    ? "Not Connected"
+                    : "Checking..."}
+            </span>
+            {activeAccount ? (
+              <Link
+                href="/settings/workspace"
+                className="font-semibold text-[#00875A] hover:underline"
+              >
+                Manage
               </Link>
-            </SidebarMenuButton>
-          </SidebarMenuItem>
-          <SidebarMenuItem>
-            <SidebarMenuButton asChild tooltip="Help & Support">
-              <Link href="/help-support">
-                <HelpCircle className="h-4 w-4" />
-                <span>Help &amp; Support</span>
-              </Link>
-            </SidebarMenuButton>
-          </SidebarMenuItem>
-        </SidebarMenu>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setOnboardingModalOpen(true)}
+                className="font-semibold text-[#00875A] hover:underline"
+              >
+                Connect
+              </button>
+            )}
+          </div>
+        </div>
         <SidebarSeparator className="my-1" />
         <SidebarUserMenu />
       </SidebarFooter>
