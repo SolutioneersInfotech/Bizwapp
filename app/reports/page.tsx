@@ -48,6 +48,12 @@ import {
   formatPeriodChange,
   type WorkspaceAnalyticsReport,
 } from "@/lib/reports-api";
+import {
+  PageContainer,
+  PageHeader,
+  ErrorState,
+  LoadingState,
+} from "@/components/layout/PagePrimitives";
 
 const CONSENT_COLORS = ["#00875A", "#E11D48", "#94A3B8"];
 
@@ -150,55 +156,49 @@ export default function ReportsPage() {
   }, [report]);
 
   return (
-    <div className="mx-auto max-w-7xl space-y-6 p-4 sm:p-6 lg:p-8">
+    <PageContainer>
       {/* Header & Controls */}
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-[#0F172A]">
-            Reports &amp; Analytics
-          </h1>
-          <p className="mt-1 text-sm text-[#475569]">
-            Workspace-scoped messaging, team workload, contact consent, and template analytics (
-            {timezone}).
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={exporting || loading}
-            onClick={() => void handleExport()}
-          >
-            <Download className="mr-1.5 h-4 w-4" />
-            {exporting ? "Exporting..." : `Export ${activeTab} CSV`}
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            disabled={loading}
-            onClick={() => void loadReport()}
-            className="bg-[#00875A] text-white hover:bg-[#064E3B]"
-          >
-            <RefreshCw className={`mr-1.5 h-4 w-4 ${loading ? "animate-spin" : ""}`} />
-            Refresh
-          </Button>
-        </div>
-      </div>
+      <PageHeader
+        title="Reports & Analytics"
+        description={`Workspace-scoped messaging, team workload, contact consent, and template analytics (${timezone}).`}
+        actions={
+          <>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={exporting || loading}
+              onClick={() => void handleExport()}
+            >
+              <Download className="mr-1.5 h-4 w-4" />
+              {exporting ? "Exporting..." : `Export ${activeTab} CSV`}
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              disabled={loading}
+              onClick={() => void loadReport()}
+              className="bg-[#00875A] text-white hover:bg-[#064E3B]"
+            >
+              <RefreshCw className={`mr-1.5 h-4 w-4 ${loading ? "animate-spin" : ""}`} />
+              Refresh
+            </Button>
+          </>
+        }
+      />
 
       {/* Filters Bar */}
-      <div className="flex flex-wrap items-center gap-3 rounded-xl border border-[#E2E8F0] bg-white p-4">
-        <div className="flex items-center gap-1 rounded-lg bg-[#F8FAFC] p-1">
+      <div className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card p-4">
+        <div className="flex items-center gap-1 rounded-lg bg-muted p-1">
           {(["7d", "30d", "90d"] as const).map((p) => (
             <button
               key={p}
               type="button"
               onClick={() => handlePresetChange(p)}
-              className={`rounded-md px-2.5 py-1 text-xs font-medium ${
+              className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
                 preset === p
-                  ? "bg-white text-[#0F172A] shadow-sm"
-                  : "text-[#64748B] hover:text-[#0F172A]"
+                  ? "bg-card text-foreground shadow-sm"
+                  : "text-muted-foreground hover:text-foreground"
               }`}
             >
               Last {p.replace("d", " days")}
@@ -244,38 +244,31 @@ export default function ReportsPage() {
       </div>
 
       {error && (
-        <div className="flex items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700">
-          <span className="flex items-center gap-2">
-            <AlertCircle className="h-4 w-4 shrink-0" />
-            {error}
-          </span>
-          <Button size="sm" variant="outline" onClick={() => void loadReport()}>
-            Retry
-          </Button>
-        </div>
+        <ErrorState
+          title="Unable to load analytics report"
+          message={error}
+          onRetry={() => void loadReport()}
+        />
       )}
 
       {loading && !report ? (
-        <div className="flex items-center gap-2 rounded-xl border border-[#E2E8F0] bg-white p-10 text-sm text-[#64748B]">
-          <Loader2 className="h-4 w-4 animate-spin text-[#00875A]" />
-          Aggregating workspace analytics...
-        </div>
+        <LoadingState label="Aggregating workspace analytics..." />
       ) : report ? (
         <>
           {/* KPI Summary Cards */}
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <Card>
               <CardHeader className="flex flex-row items-center justify-between pb-2">
-                <CardTitle className="text-sm font-medium text-[#475569]">
+                <CardTitle className="text-sm font-medium text-muted-foreground">
                   Outbound Sent
                 </CardTitle>
                 <MessageSquare className="h-4 w-4 text-[#00875A]" />
               </CardHeader>
               <CardContent>
-                <div className="text-2xl font-bold text-[#0F172A]">
+                <div className="text-2xl font-bold text-foreground">
                   {report.summary.sent.toLocaleString()}
                 </div>
-                <p className="mt-1 flex items-center gap-1 text-xs text-[#64748B]">
+                <p className="mt-1 flex items-center gap-1 text-xs text-muted-foreground">
                   {sentDelta.positive === true && (
                     <ArrowUpRight className="h-3.5 w-3.5 text-emerald-600" />
                   )}
@@ -289,16 +282,16 @@ export default function ReportsPage() {
 
             <Card>
               <CardHeader className="flex flex-row items-center justify-between pb-2">
-                <CardTitle className="text-sm font-medium text-[#475569]">
+                <CardTitle className="text-sm font-medium text-muted-foreground">
                   Delivery Rate
                 </CardTitle>
                 <CheckCircle2 className="h-4 w-4 text-[#00875A]" />
               </CardHeader>
               <CardContent>
-                <div className="text-2xl font-bold text-[#0F172A]">
+                <div className="text-2xl font-bold text-foreground">
                   {report.summary.deliveryRate}%
                 </div>
-                <p className="mt-1 text-xs text-[#64748B]">
+                <p className="mt-1 text-xs text-muted-foreground">
                   {report.summary.delivered.toLocaleString()} delivered ·{" "}
                   {report.summary.readRate}% read ({deliveredDelta.label})
                 </p>
@@ -307,18 +300,18 @@ export default function ReportsPage() {
 
             <Card>
               <CardHeader className="flex flex-row items-center justify-between pb-2">
-                <CardTitle className="text-sm font-medium text-[#475569]">
+                <CardTitle className="text-sm font-medium text-muted-foreground">
                   Avg First Response
                 </CardTitle>
                 <Clock className="h-4 w-4 text-[#00875A]" />
               </CardHeader>
               <CardContent>
-                <div className="text-2xl font-bold text-[#0F172A]">
+                <div className="text-2xl font-bold text-foreground">
                   {report.team.avgFirstResponseMinutes !== null
                     ? `${report.team.avgFirstResponseMinutes} min`
                     : "Insufficient data"}
                 </div>
-                <p className="mt-1 text-xs text-[#64748B]">
+                <p className="mt-1 text-xs text-muted-foreground">
                   {report.team.openThreads} open · {report.team.resolvedThreads} resolved threads
                 </p>
               </CardContent>
@@ -326,16 +319,16 @@ export default function ReportsPage() {
 
             <Card>
               <CardHeader className="flex flex-row items-center justify-between pb-2">
-                <CardTitle className="text-sm font-medium text-[#475569]">
+                <CardTitle className="text-sm font-medium text-muted-foreground">
                   Workspace Contacts
                 </CardTitle>
                 <Users className="h-4 w-4 text-[#00875A]" />
               </CardHeader>
               <CardContent>
-                <div className="text-2xl font-bold text-[#0F172A]">
+                <div className="text-2xl font-bold text-foreground">
                   {report.contacts.total.toLocaleString()}
                 </div>
-                <p className="mt-1 text-xs text-[#64748B]">
+                <p className="mt-1 text-xs text-muted-foreground">
                   +{report.contacts.newInPeriod} in period ({contactsDelta.label})
                 </p>
               </CardContent>
@@ -567,6 +560,6 @@ export default function ReportsPage() {
           </Tabs>
         </>
       ) : null}
-    </div>
+    </PageContainer>
   );
 }

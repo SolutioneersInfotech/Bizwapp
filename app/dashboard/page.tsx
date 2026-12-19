@@ -29,6 +29,11 @@ import { useAnalytics } from "@/contexts/AnalyticsContext";
 import { useWorkspace } from "@/contexts/WorkspaceContext";
 import useUser from "../../hooks/api/getuser";
 import getUserStats from "../../hooks/api/getAnalytics";
+import {
+  PageContainer,
+  PageHeader,
+  ErrorState,
+} from "@/components/layout/PagePrimitives";
 import { Spinner } from "@/components/ui/spinner";
 import Link from "next/link";
 import getLatestMessages from "../../hooks/api/getRecentConversations";
@@ -70,7 +75,15 @@ export default function DashboardPage() {
   const router = useRouter();
   const { user: authUser, isAuthenticated, isLoading } = useAuth();
   const { analytics, refreshAnalytics } = useAnalytics();
-  const { activeWorkspace, activeWorkspaceId, whatsappAccounts, workspaceEpoch } = useWorkspace();
+  const {
+    activeWorkspace,
+    activeWorkspaceId,
+    whatsappAccounts,
+    whatsappAccountsLoaded,
+    whatsappAccountsError,
+    workspaceEpoch,
+    setOnboardingModalOpen,
+  } = useWorkspace();
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [statsLoading, setStatsLoading] = useState(true);
   const [statsError, setStatsError] = useState<string | null>(null);
@@ -143,22 +156,24 @@ export default function DashboardPage() {
   }
 
   return (
-    <div className="flex flex-col">
-      <div className="flex-1 space-y-4 px-4 pt-4 sm:px-6 sm:pt-6 md:p-8">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between space-y-2 sm:space-y-0">
-          <h2 className="text-3xl font-bold tracking-tight">Dashboard</h2>
-            <Button
+    <PageContainer>
+      <PageHeader
+        title="Dashboard"
+        description={`Overview of messaging activity and customer conversations for ${activeWorkspace?.name || "your workspace"}.`}
+        actions={
+          <Button
             variant="default"
-            className="flex items-center space-x-2"
+            className="bg-[#00875A] text-white hover:bg-[#064E3B]"
             onClick={() => router.push("/conversations")}
-            >
+          >
             <MessageSquare className="mr-2 h-4 w-4" />
             New Conversation
-            </Button>
-        </div>
+          </Button>
+        }
+      />
 
         <Tabs defaultValue="overview" className="space-y-4">
-          <TabsList className="flex flex-wrap gap-2 mb-12 md:mb-0">
+          <TabsList className="flex flex-wrap gap-2 mb-4 md:mb-0">
             <TabsTrigger value="overview">Overview</TabsTrigger>
             <TabsTrigger value="reports" onClick={() => router.push("/reports")}>
               Reports
@@ -172,34 +187,39 @@ export default function DashboardPage() {
           </TabsList>
 
           <TabsContent value="overview" className="space-y-4">
-            {whatsappAccounts.length === 0 && (
-              <Card className="rounded-xl border border-emerald-200 bg-emerald-50/60">
+            {whatsappAccountsLoaded && !whatsappAccountsError && whatsappAccounts.length === 0 && (
+              <Card className="rounded-xl border border-emerald-500/25 bg-emerald-500/5">
                 <CardHeader className="pb-3">
-                  <CardTitle className="text-base text-[#064E3B]">
+                  <CardTitle className="text-base font-semibold text-foreground">
                     Finish setting up {activeWorkspace?.name || "your workspace"}
                   </CardTitle>
-                  <CardDescription className="text-[#475569]">
+                  <CardDescription>
                     Complete these steps to launch WhatsApp messaging for your team.
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-3">
                   <div className="grid gap-2 sm:grid-cols-3 text-xs">
-                    <div className="flex items-center gap-2 rounded-lg bg-white/80 px-3 py-2 border border-emerald-100">
-                      <CheckCircle2 className={`h-4 w-4 shrink-0 ${whatsappAccounts.length > 0 ? "text-[#00875A]" : "text-slate-300"}`} />
-                      <span className="font-medium text-[#0F172A]">1. Connect WhatsApp</span>
+                    <div className="flex items-center gap-2 rounded-lg border border-border bg-card px-3 py-2">
+                      <CheckCircle2 className={`h-4 w-4 shrink-0 ${whatsappAccounts.length > 0 ? "text-[#00875A]" : "text-muted-foreground/40"}`} />
+                      <span className="font-medium text-foreground">1. Connect WhatsApp</span>
                     </div>
-                    <div className="flex items-center gap-2 rounded-lg bg-white/80 px-3 py-2 border border-emerald-100">
-                      <CheckCircle2 className={`h-4 w-4 shrink-0 ${(stats?.overview?.totalContacts ?? 0) > 0 ? "text-[#00875A]" : "text-slate-300"}`} />
-                      <span className="font-medium text-[#0F172A]">2. Add or import contacts</span>
+                    <div className="flex items-center gap-2 rounded-lg border border-border bg-card px-3 py-2">
+                      <CheckCircle2 className={`h-4 w-4 shrink-0 ${(stats?.overview?.totalContacts ?? 0) > 0 ? "text-[#00875A]" : "text-muted-foreground/40"}`} />
+                      <span className="font-medium text-foreground">2. Add or import contacts</span>
                     </div>
-                    <div className="flex items-center gap-2 rounded-lg bg-white/80 px-3 py-2 border border-emerald-100">
-                      <CheckCircle2 className={`h-4 w-4 shrink-0 ${(stats?.overview?.totalMessages ?? 0) > 0 ? "text-[#00875A]" : "text-slate-300"}`} />
-                      <span className="font-medium text-[#0F172A]">3. Send first message</span>
+                    <div className="flex items-center gap-2 rounded-lg border border-border bg-card px-3 py-2">
+                      <CheckCircle2 className={`h-4 w-4 shrink-0 ${(stats?.overview?.totalMessages ?? 0) > 0 ? "text-[#00875A]" : "text-muted-foreground/40"}`} />
+                      <span className="font-medium text-foreground">3. Send first message</span>
                     </div>
                   </div>
-                  <div className="flex flex-wrap gap-3">
-                    <Button asChild size="sm" className="bg-[#00875A] hover:bg-[#064E3B]">
-                      <Link href="/settings/workspace">Connect WhatsApp Account</Link>
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      className="bg-[#00875A] text-white hover:bg-[#064E3B]"
+                      onClick={() => setOnboardingModalOpen(true)}
+                    >
+                      Connect WhatsApp Account
                     </Button>
                     <Button asChild size="sm" variant="outline">
                       <Link href="/contacts">Import Contacts</Link>
@@ -212,21 +232,11 @@ export default function DashboardPage() {
               </Card>
             )}
             {statsError && (
-              <div
-                role="alert"
-                className="flex items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900"
-              >
-                <span>{statsError}</span>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={() => void loadStats()}
-                >
-                  <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
-                  Retry
-                </Button>
-              </div>
+              <ErrorState
+                title="Unable to load workspace metrics"
+                message={statsError}
+                onRetry={() => void loadStats()}
+              />
             )}
             <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
               <Card className="w-full overflow-hidden rounded-xl border bg-card text-card-foreground shadow transition-all hover:shadow-md">
@@ -377,7 +387,7 @@ export default function DashboardPage() {
             <div className="grid gap-4 grid-cols-1 md:grid-cols-2 lg:grid-cols-7">
               <Card className="col-span-4 overflow-hidden rounded-xl border bg-card text-card-foreground shadow">
                 <CardHeader>
-                  <CardTitle>Message Analytics</CardTitle>
+                  <CardTitle className="text-base font-semibold">Message Analytics</CardTitle>
                   <CardDescription>
                     Message delivery and response rates over time
                   </CardDescription>
@@ -392,7 +402,7 @@ export default function DashboardPage() {
               <Card className="col-span-3 flex flex-col overflow-hidden rounded-xl border bg-card text-card-foreground shadow mb-2">
                 {/* Header */}
                 <CardHeader>
-                  <CardTitle>Recent Conversations</CardTitle>
+                  <CardTitle className="text-base font-semibold">Recent Conversations</CardTitle>
                   <CardDescription>
                     Your most recent customer interactions
                   </CardDescription>
@@ -491,8 +501,7 @@ export default function DashboardPage() {
             </div>
           </TabsContent>
         </Tabs>
-      </div>
-    </div>
+    </PageContainer>
   );
 }
 

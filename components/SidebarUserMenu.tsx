@@ -8,6 +8,7 @@ import {
   Check,
   ChevronsUpDown,
   HelpCircle,
+  Bell,
   Laptop,
   LogOut,
   Moon,
@@ -167,6 +168,16 @@ export function SidebarUserMenu({ onNavigate }: SidebarUserMenuProps) {
                 >
                   <ShieldCheck className="h-4 w-4" />
                   <span>Workspace &amp; Team</span>
+                </Link>
+              </DropdownMenuItem>
+              <DropdownMenuItem asChild>
+                <Link
+                  href="/notifications"
+                  onClick={onNavigate}
+                  className="flex items-center gap-2 cursor-pointer"
+                >
+                  <Bell className="h-4 w-4" />
+                  <span>Notifications</span>
                 </Link>
               </DropdownMenuItem>
               <DropdownMenuItem asChild>

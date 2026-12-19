@@ -730,7 +730,7 @@ function ConversationsInner() {
                         className={`group relative max-w-[80%] sm:max-w-[70%] rounded-2xl px-3.5 py-2.5 text-sm shadow-xs ${
                           isOut
                             ? "bg-[#00875A] text-white rounded-br-sm"
-                            : "bg-white border text-[#0F172A] rounded-bl-sm"
+                            : "bg-card border text-foreground rounded-bl-sm"
                         }`}
                       >
                         {m.replyToMessageId && (
@@ -831,7 +831,7 @@ function ConversationsInner() {
                     <Button
                       size="sm"
                       variant="outline"
-                      className="h-7 text-xs bg-white"
+                      className="h-7 text-xs bg-background"
                       onClick={() => setTemplateDialogOpen(true)}
                     >
                       <FileText className="mr-1 h-3 w-3" /> Choose Template

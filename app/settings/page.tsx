@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { PageContainer, PageHeader, LoadingState } from "@/components/layout/PagePrimitives";
 import { Switch } from "@/components/ui/switch";
 import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
@@ -245,18 +246,16 @@ function SettingsPageInner() {
   };
 
   return (
-    <div className="container mx-auto py-8">
-      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-3xl font-bold text-[#0F172A]">Settings</h1>
-          <p className="mt-1 text-sm text-[#475569]">
-            Manage your profile, notifications, WhatsApp connections, appearance, and account security.
-          </p>
-        </div>
-        <Button variant="outline" size="sm" asChild>
-          <Link href="/settings/workspace">Workspace &amp; Team Settings</Link>
-        </Button>
-      </div>
+    <PageContainer>
+      <PageHeader
+        title="Settings"
+        description="Manage your profile, notifications, WhatsApp connections, appearance, and account security."
+        actions={
+          <Button variant="outline" size="sm" asChild>
+            <Link href="/settings/workspace">Workspace &amp; Team Settings</Link>
+          </Button>
+        }
+      />
 
       <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
         <TabsList className="grid w-full grid-cols-2 md:grid-cols-5 lg:w-[700px]">
@@ -618,7 +617,7 @@ function SettingsPageInner() {
           </Card>
         </TabsContent>
       </Tabs>
-    </div>
+    </PageContainer>
   );
 }
 
@@ -626,9 +625,9 @@ export default function SettingsPage() {
   return (
     <Suspense
       fallback={
-        <div className="container mx-auto py-8 text-sm text-muted-foreground">
-          Loading settings...
-        </div>
+        <PageContainer>
+          <LoadingState label="Loading settings..." />
+        </PageContainer>
       }
     >
       <SettingsPageInner />

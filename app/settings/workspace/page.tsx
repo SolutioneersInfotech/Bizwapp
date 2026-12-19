@@ -16,6 +16,13 @@ import { useToast } from "@/hooks/use-toast";
 import { apiFetch } from "@/lib/api";
 import type { WorkspaceMember, WorkspaceRole } from "@/lib/workspace";
 import { WhatsAppAccountsManager } from "@/components/whatsapp/WhatsAppAccountsManager";
+import {
+  PageContainer,
+  PageHeader,
+  EmptyState,
+  ErrorState,
+  LoadingState,
+} from "@/components/layout/PagePrimitives";
 
 interface AuditItem {
   _id: string;
@@ -235,54 +242,44 @@ export default function WorkspaceSettingsPage() {
 
   if (!activeWorkspace) {
     return (
-      <div className="mx-auto max-w-3xl p-6">
-        <div className="rounded-2xl border border-[#E2E8F0] bg-white p-8 text-center space-y-2">
-          <Building2 className="mx-auto h-8 w-8 text-[#00875A]" />
-          <h1 className="font-heading text-xl font-bold text-[#0F172A]">No Active Workspace</h1>
-          <p className="text-sm text-[#475569]">
-            Select or create a workspace from the sidebar to manage team members and roles.
-          </p>
-        </div>
-      </div>
+      <PageContainer maxWidth="5xl">
+        <EmptyState
+          icon={<Building2 className="h-5 w-5 text-[#00875A]" />}
+          title="No Active Workspace"
+          description="Select or create a workspace from the sidebar to manage team members and roles."
+        />
+      </PageContainer>
     );
   }
 
   return (
-    <div className="mx-auto max-w-5xl space-y-6 p-4 sm:p-6 lg:p-8">
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#E2E8F0] bg-white p-6">
-        <div>
-          <p className="text-xs font-bold uppercase tracking-wider text-[#00875A]">
-            Workspace &amp; Team
-          </p>
-          <h1 className="mt-1 font-heading text-2xl font-bold text-[#0F172A]">
-            {activeWorkspace.name}
-          </h1>
-          <p className="text-xs text-[#475569]">Slug: {activeWorkspace.slug}</p>
-        </div>
-        <div className="inline-flex items-center gap-2 rounded-full border border-[#E2E8F0] bg-[#F8FAFC] px-3.5 py-1.5 text-xs font-semibold text-[#0F172A]">
-          <Shield className="h-3.5 w-3.5 text-[#00875A]" />
-          <span className="capitalize">Your role: {activeRole}</span>
-        </div>
-      </div>
+    <PageContainer maxWidth="5xl">
+      <PageHeader
+        title={activeWorkspace.name}
+        description={`Workspace & Team · Slug: ${activeWorkspace.slug}`}
+        badge={
+          <div className="inline-flex items-center gap-1.5 rounded-full border border-border bg-muted/60 px-3 py-1 text-xs font-semibold text-foreground">
+            <Shield className="h-3.5 w-3.5 text-[#00875A]" />
+            <span className="capitalize">Your role: {activeRole}</span>
+          </div>
+        }
+      />
 
       {error && (
-        <div
-          role="alert"
-          className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700"
-        >
-          <AlertCircle className="h-4 w-4 shrink-0" />
-          <span>{error}</span>
-        </div>
+        <ErrorState
+          title="Workspace action failed"
+          message={error}
+        />
       )}
 
       {/* WhatsApp Business Accounts */}
       <WhatsAppAccountsManager />
 
       {canAdmin && (
-        <div className="rounded-2xl border border-[#E2E8F0] bg-white p-6 space-y-4">
+        <div className="rounded-xl border border-border bg-card p-6 space-y-4">
           <div className="flex items-center gap-2">
             <UserPlus className="h-5 w-5 text-[#00875A]" />
-            <h2 className="font-heading text-lg font-bold text-[#0F172A]">Invite Team Member</h2>
+            <h2 className="text-lg font-semibold tracking-tight text-foreground">Invite Team Member</h2>
           </div>
 
           <form onSubmit={handleInvite} className="grid gap-3 sm:grid-cols-12">
@@ -292,12 +289,12 @@ export default function WorkspaceSettingsPage() {
               value={inviteEmail}
               onChange={(e) => setInviteEmail(e.target.value)}
               placeholder="teammate@company.com"
-              className="sm:col-span-6 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3.5 py-2.5 text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#00875A]"
+              className="sm:col-span-6 rounded-xl border border-border bg-background px-3.5 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-[#00875A]"
             />
             <select
               value={inviteRole}
               onChange={(e) => setInviteRole(e.target.value as "admin" | "agent" | "viewer")}
-              className="sm:col-span-3 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2.5 text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#00875A]"
+              className="sm:col-span-3 rounded-xl border border-border bg-background px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-[#00875A]"
             >
               <option value="agent">Agent</option>
               <option value="viewer">Viewer</option>
@@ -519,6 +516,6 @@ export default function WorkspaceSettingsPage() {
           )}
         </div>
       )}
-    </div>
+    </PageContainer>
   );
 }

@@ -18,10 +18,11 @@ test("B05-G-R5: dashboard layout removes duplicate header and WhatsApp onboardin
   assert.doesNotMatch(layout, /auth\/onboarding\/start/);
 });
 
-test("B05-G-R5: ClientLayout provides minimal top header with breadcrumbs, notifications, and mounts WorkspaceOnboardingModal", () => {
+test("B05-G-R5: ClientLayout provides minimal mobile-only header and mounts WorkspaceOnboardingModal", () => {
   const clientLayout = read("components/ClientLayout.tsx");
   assert.match(clientLayout, /WorkspaceOnboardingModal/);
-  assert.match(clientLayout, /aria-label="Breadcrumb"/);
+  assert.match(clientLayout, /md:hidden sticky top-0/);
+  assert.doesNotMatch(clientLayout, /aria-label="Breadcrumb"/);
   assert.match(clientLayout, /href="\/notifications"/);
   assert.match(clientLayout, /aria-label="Open navigation menu"/);
 });

@@ -56,6 +56,12 @@ import {
 } from "@/components/ui/alert-dialog";
 import CreateTemplateModal from "./create-template-modal";
 import { WhatsAppTemplatePreview } from "@/components/templates/WhatsAppTemplatePreview";
+import {
+  PageContainer,
+  PageHeader,
+  EmptyState,
+  LoadingState,
+} from "@/components/layout/PagePrimitives";
 
 function statusBadge(status?: string) {
   const s = (status || "").toUpperCase();
@@ -231,23 +237,20 @@ export default function TemplatesPage() {
   }, [accounts, wabaFilter, accountByWaba]);
 
   return (
-    <div className="mx-auto max-w-7xl space-y-6 p-4 sm:p-6 lg:p-8">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-[#0F172A]">
-            Message Templates
-          </h1>
-          <p className="mt-1 text-sm text-[#475569]">
+    <PageContainer>
+      <PageHeader
+        title="Message Templates"
+        description={
+          <>
             Create, preview, sync, and manage Meta-approved WhatsApp templates for{" "}
-            <span className="font-medium text-[#0F172A]">
+            <span className="font-medium text-foreground">
               {activeWorkspace?.name || "your workspace"}
             </span>
             .
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          {canAdmin && accounts.length > 0 && (
+          </>
+        }
+        actions={
+          canAdmin && accounts.length > 0 ? (
             <>
               <Button
                 type="button"
@@ -272,34 +275,26 @@ export default function TemplatesPage() {
                 </Button>
               )}
             </>
-          )}
-        </div>
-      </div>
+          ) : null
+        }
+      />
 
       {/* Connected Account / WABA Context Bar */}
       {!loading && accounts.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-[#CBD5E1] bg-white p-8 text-center">
-          <Phone className="mx-auto h-8 w-8 text-[#00875A]" />
-          <h2 className="mt-3 text-base font-semibold text-[#0F172A]">
-            No WhatsApp Business Account connected
-          </h2>
-          <p className="mx-auto mt-1 max-w-md text-sm text-[#64748B]">
-            Connect a Meta WhatsApp Business Account via Embedded Signup to create, submit, and
-            sync message templates.
-          </p>
-          <div className="mt-4">
-            <Link
-              href="/settings/workspace"
-              className="inline-flex items-center rounded-lg bg-[#00875A] px-4 py-2 text-sm font-semibold text-white hover:bg-[#064E3B]"
-            >
-              Connect WhatsApp Account
-            </Link>
-          </div>
-        </div>
+        <EmptyState
+          icon={<Phone className="h-5 w-5 text-[#00875A]" />}
+          title="No WhatsApp Business Account connected"
+          description="Connect a Meta WhatsApp Business Account via Embedded Signup to create, submit, and sync message templates."
+          action={
+            <Button asChild className="bg-[#00875A] text-white hover:bg-[#064E3B]">
+              <Link href="/settings/workspace">Connect WhatsApp Account</Link>
+            </Button>
+          }
+        />
       ) : (
         <>
           {/* Filters */}
-          <div className="flex flex-col gap-3 rounded-xl border border-[#E2E8F0] bg-white p-4">
+          <div className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <Tabs value={statusTab} onValueChange={setStatusTab}>
                 <TabsList>
@@ -379,20 +374,13 @@ export default function TemplatesPage() {
           )}
 
           {loading ? (
-            <div className="flex items-center gap-2 rounded-xl border border-[#E2E8F0] bg-white p-8 text-sm text-[#64748B]">
-              <Loader2 className="h-4 w-4 animate-spin text-[#00875A]" />
-              Loading workspace templates...
-            </div>
+            <LoadingState label="Loading workspace templates..." />
           ) : filteredTemplates.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-[#CBD5E1] bg-white p-10 text-center">
-              <FileText className="mx-auto h-8 w-8 text-[#94A3B8]" />
-              <p className="mt-2 text-sm font-medium text-[#0F172A]">
-                No templates match your current filters
-              </p>
-              <p className="mt-1 text-xs text-[#64748B]">
-                Sync existing templates from Meta or create a new template for approval.
-              </p>
-            </div>
+            <EmptyState
+              icon={<FileText className="h-5 w-5" />}
+              title="No templates match your current filters"
+              description="Sync existing templates from Meta or create a new template for approval."
+            />
           ) : (
             <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
               {filteredTemplates.map((tpl) => {
@@ -406,15 +394,15 @@ export default function TemplatesPage() {
                 return (
                   <div
                     key={tpl._id}
-                    className="flex flex-col justify-between rounded-xl border border-[#E2E8F0] bg-white p-4 shadow-sm"
+                    className="flex flex-col justify-between rounded-xl border border-border bg-card p-4 shadow-sm"
                   >
                     <div className="space-y-2.5">
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
-                          <h3 className="truncate font-mono text-sm font-semibold text-[#0F172A]">
+                          <h3 className="truncate font-mono text-sm font-semibold text-foreground">
                             {tpl.name}
                           </h3>
-                          <p className="mt-0.5 text-xs text-[#64748B]">
+                          <p className="mt-0.5 text-xs text-muted-foreground">
                             {tpl.category} · {tpl.language}
                             {wabaAcc?.displayPhoneNumber ? ` · ${wabaAcc.displayPhoneNumber}` : ""}
                           </p>
@@ -567,6 +555,6 @@ export default function TemplatesPage() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </div>
+    </PageContainer>
   );
 }

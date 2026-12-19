@@ -88,6 +88,7 @@ import {
   fetchSegments,
   updateContactById,
 } from "@/lib/contacts-api";
+import { PageContainer, PageHeader } from "@/components/layout/PagePrimitives";
 
 export default function ContactsPage() {
   const { user } = useAuth();
@@ -416,16 +417,12 @@ export default function ContactsPage() {
     contacts.length > 0 && contacts.every((c) => selectedIds.includes(c._id));
 
   return (
-    <div className="flex flex-col">
-      <div className="flex-1 space-y-4 p-4 md:p-8">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-          <div>
-            <h1 className="text-3xl font-bold tracking-tight">Contacts</h1>
-            <p className="text-sm text-muted-foreground">
-              Manage workspace contacts, segments, tags, and WhatsApp opt-in consent.
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
+    <PageContainer>
+      <PageHeader
+        title="Contacts"
+        description="Manage workspace contacts, segments, tags, and WhatsApp opt-in consent."
+        actions={
+          <>
             <Button
               variant="outline"
               size="sm"
@@ -448,15 +445,16 @@ export default function ContactsPage() {
                 <Button
                   size="sm"
                   onClick={openAddDialog}
-                  className="bg-[#00875A] hover:bg-[#064E3B]"
+                  className="bg-[#00875A] text-white hover:bg-[#064E3B]"
                 >
                   <Plus className="mr-1.5 h-4 w-4" />
                   Add Contact
                 </Button>
               </>
             )}
-          </div>
-        </div>
+          </>
+        }
+      />
 
         {/* Saved Segments Strip */}
         {(segments.length > 0 || canWrite) && (
@@ -855,7 +853,6 @@ export default function ContactsPage() {
             </div>
           </CardContent>
         </Card>
-      </div>
 
       {/* Add / Edit Contact Dialog */}
       <Dialog open={formOpen} onOpenChange={setFormOpen}>
@@ -1059,6 +1056,6 @@ export default function ContactsPage() {
         onDelete={(c) => setDeleteTargets([c])}
         onUpdated={() => void loadContacts()}
       />
-    </div>
+    </PageContainer>
   );
 }

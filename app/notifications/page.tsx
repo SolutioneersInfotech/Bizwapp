@@ -18,6 +18,13 @@ import {
 import { useAuth } from "@/contexts/AuthContext";
 import { useWorkspace } from "@/contexts/WorkspaceContext";
 import { useToast } from "@/hooks/use-toast";
+import {
+  PageContainer,
+  PageHeader,
+  EmptyState,
+  ErrorState,
+  LoadingState,
+} from "@/components/layout/PagePrimitives";
 import { createAuthenticatedSocket } from "@/lib/socket";
 import {
   deleteWorkspaceNotification,
@@ -173,43 +180,44 @@ export default function NotificationsPage() {
   };
 
   return (
-    <div className="mx-auto max-w-7xl space-y-6 p-4 sm:p-6 lg:p-8">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight text-[#0F172A]">
-            Notifications
-            {unreadCount > 0 && (
-              <Badge className="bg-[#00875A] text-white">{unreadCount} unread</Badge>
-            )}
-          </h1>
-          <p className="mt-1 text-sm text-[#475569]">
+    <PageContainer>
+      <PageHeader
+        title="Notifications"
+        badge={
+          unreadCount > 0 ? (
+            <Badge className="bg-[#00875A] text-white">{unreadCount} unread</Badge>
+          ) : null
+        }
+        description={
+          <>
             Real-time operational alerts for{" "}
-            <span className="font-medium text-[#0F172A]">
+            <span className="font-medium text-foreground">
               {activeWorkspace?.name || "your workspace"}
             </span>
             .
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <Button variant="outline" size="sm" onClick={() => void openPreferences()}>
-            <Settings className="mr-1.5 h-4 w-4" />
-            Preferences
-          </Button>
-          {unreadCount > 0 && (
-            <Button
-              size="sm"
-              onClick={() => void handleMarkAllRead()}
-              className="bg-[#00875A] text-white hover:bg-[#064E3B]"
-            >
-              <CheckCheck className="mr-1.5 h-4 w-4" />
-              Mark all read
+          </>
+        }
+        actions={
+          <>
+            <Button variant="outline" size="sm" onClick={() => void openPreferences()}>
+              <Settings className="mr-1.5 h-4 w-4" />
+              Preferences
             </Button>
-          )}
-        </div>
-      </div>
+            {unreadCount > 0 && (
+              <Button
+                size="sm"
+                onClick={() => void handleMarkAllRead()}
+                className="bg-[#00875A] text-white hover:bg-[#064E3B]"
+              >
+                <CheckCheck className="mr-1.5 h-4 w-4" />
+                Mark all read
+              </Button>
+            )}
+          </>
+        }
+      />
 
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E2E8F0] bg-white p-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card p-4">
         <Tabs value={tab} onValueChange={setTab}>
           <TabsList>
             <TabsTrigger value="all">All</TabsTrigger>
@@ -220,7 +228,7 @@ export default function NotificationsPage() {
         </Tabs>
 
         <div className="relative w-64">
-          <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-[#94A3B8]" />
+          <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
           <Input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
@@ -231,37 +239,28 @@ export default function NotificationsPage() {
       </div>
 
       {error && (
-        <div className="flex items-center justify-between rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700">
-          <span className="flex items-center gap-2">
-            <AlertCircle className="h-4 w-4" />
-            {error}
-          </span>
-          <Button size="sm" variant="outline" onClick={() => void loadNotifications()}>
-            Retry
-          </Button>
-        </div>
+        <ErrorState
+          title="Unable to load notifications"
+          message={error}
+          onRetry={() => void loadNotifications()}
+        />
       )}
 
       {loading ? (
-        <div className="flex items-center gap-2 rounded-xl border border-[#E2E8F0] bg-white p-8 text-sm text-[#64748B]">
-          <Loader2 className="h-4 w-4 animate-spin text-[#00875A]" />
-          Loading workspace notifications...
-        </div>
+        <LoadingState label="Loading workspace notifications..." />
       ) : notifications.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-[#CBD5E1] bg-white p-12 text-center">
-          <Bell className="mx-auto h-8 w-8 text-[#94A3B8]" />
-          <p className="mt-2 text-sm font-medium text-[#0F172A]">You are all caught up</p>
-          <p className="mt-1 text-xs text-[#64748B]">
-            New template approvals, account quality alerts, and operational events will appear here.
-          </p>
-        </div>
+        <EmptyState
+          icon={<Bell className="h-5 w-5" />}
+          title="You are all caught up"
+          description="New template approvals, account quality alerts, and operational events will appear here."
+        />
       ) : (
-        <div className="divide-y divide-[#E2E8F0] overflow-hidden rounded-xl border border-[#E2E8F0] bg-white">
+        <div className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
           {notifications.map((item) => (
             <div
               key={item._id}
               className={`flex flex-wrap items-start justify-between gap-3 p-4 ${
-                item.read ? "bg-white" : "bg-[#F0FDF4]/60"
+                item.read ? "bg-card" : "bg-emerald-500/5"
               }`}
             >
               <div className="flex min-w-0 items-start gap-3">
@@ -370,6 +369,6 @@ export default function NotificationsPage() {
           </div>
         </DialogContent>
       </Dialog>
-    </div>
+    </PageContainer>
   );
 }

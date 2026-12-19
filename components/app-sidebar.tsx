@@ -82,6 +82,11 @@ const mainMenuItems = [
     url: "/reports",
   },
   {
+    title: "Notifications",
+    icon: Bell,
+    url: "/notifications",
+  },
+  {
     title: "Settings",
     icon: Settings,
     url: "/settings",
@@ -249,10 +254,10 @@ export function AppSidebar() {
                     <SidebarMenuButton
                       asChild
                       tooltip={item.title}
-                      className={`flex items-center gap-2 rounded-md px-3 py-2 ${
+                      className={`flex items-center gap-2 rounded-md px-3 py-2 transition-colors ${
                         isActive
-                          ? "bg-gray-200 dark:bg-gray-700 text-green-600"
-                          : "hover:bg-gray-100 dark:hover:bg-gray-700"
+                          ? "bg-[#00875A]/10 text-[#00875A] dark:bg-[#10B981]/15 dark:text-[#10B981] font-medium"
+                          : "text-muted-foreground hover:bg-muted hover:text-foreground"
                       }`}
                     >
                       <Link href={item.url} className="flex items-center gap-2">
@@ -341,9 +346,9 @@ export function AppSidebar() {
         )}
       </SidebarContent>
       <SidebarFooter className="p-2">
-        <div className="mb-1.5 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-2 text-xs">
+        <div className="mb-1.5 rounded-lg border border-border bg-muted/50 px-2.5 py-2 text-xs">
           <div className="flex items-center justify-between gap-2">
-            <span className="flex items-center gap-1.5 font-medium text-[#0F172A]">
+            <span className="flex items-center gap-1.5 font-medium text-foreground">
               <span
                 className={`h-2 w-2 rounded-full ${
                   whatsappAccountsError

@@ -64,6 +64,7 @@ function getBreadcrumbLabel(pathname: string | null): string {
   return labels[segment] || segment.charAt(0).toUpperCase() + segment.slice(1);
 }
 import { useQueryClient } from "@tanstack/react-query";
+import { useWorkspace } from "@/contexts/WorkspaceContext";
 import useSendWhatsAppMessage from "@/hooks/api/useSendWhatsAppMessage ";
 import { useToast } from "@/hooks/use-toast";
 
@@ -96,6 +97,11 @@ const mainMenuItems = [
     url: "/reports",
   },
   {
+    title: "Notifications",
+    icon: Bell,
+    url: "/notifications",
+  },
+  {
     title: "Settings",
     icon: Settings,
     url: "/settings",
@@ -113,6 +119,13 @@ export default function ClientLayout({
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
+  const {
+    whatsappAccounts,
+    whatsappAccountsLoaded,
+    whatsappAccountsError,
+    setOnboardingModalOpen,
+  } = useWorkspace();
+  const activeAccount = whatsappAccounts.find((a) => a.isDefault) || whatsappAccounts[0] || null;
   const showSidebar =
     ![
       "/",
@@ -315,10 +328,10 @@ export default function ClientLayout({
                               <SidebarMenuButton
                                 asChild
                                 tooltip={item.title}
-                                className={`flex items-center gap-2 rounded-md px-3 py-2 ${
+                                className={`flex items-center gap-2 rounded-md px-3 py-2 transition-colors ${
                                   isActive
-                                    ? "bg-gray-200 dark:bg-gray-700 text-green-600"
-                                    : "hover:bg-gray-100 dark:hover:bg-gray-700"
+                                    ? "bg-[#00875A]/10 text-[#00875A] dark:bg-[#10B981]/15 dark:text-[#10B981] font-medium"
+                                    : "text-muted-foreground hover:bg-muted hover:text-foreground"
                                 }`}
                                 onClick={handleSidebarClose} // Close the sidebar when item is clicked
                               >
@@ -397,24 +410,54 @@ export default function ClientLayout({
                       </div>
                     </SidebarGroupContent>
                     <SidebarFooter className="p-2 mt-2">
-                      <SidebarMenu>
-                        <SidebarMenuItem>
-                          <SidebarMenuButton asChild onClick={handleSidebarClose}>
-                            <Link href="/notifications">
-                              <Bell className="h-4 w-4" />
-                              <span>Notifications</span>
+                      <div className="mb-1.5 rounded-lg border border-border bg-muted/50 px-2.5 py-2 text-xs">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="flex items-center gap-1.5 font-medium text-foreground">
+                            <span
+                              className={`h-2 w-2 rounded-full ${
+                                whatsappAccountsError
+                                  ? "bg-amber-500"
+                                  : activeAccount
+                                    ? activeAccount.isSandbox
+                                      ? "bg-amber-500"
+                                      : "bg-[#10B981]"
+                                    : "bg-slate-300 dark:bg-slate-600"
+                              }`}
+                            />
+                            {whatsappAccountsError
+                              ? "Status Unavailable"
+                              : activeAccount
+                                ? activeAccount.provider === "twilio"
+                                  ? activeAccount.isSandbox
+                                    ? "Twilio Sandbox"
+                                    : "Twilio BYOC"
+                                  : "Meta Connected"
+                                : whatsappAccountsLoaded
+                                  ? "Not Connected"
+                                  : "Checking..."}
+                          </span>
+                          {activeAccount ? (
+                            <Link
+                              href="/settings/workspace"
+                              onClick={handleSidebarClose}
+                              className="font-semibold text-[#00875A] hover:underline"
+                            >
+                              Manage
                             </Link>
-                          </SidebarMenuButton>
-                        </SidebarMenuItem>
-                        <SidebarMenuItem>
-                          <SidebarMenuButton asChild onClick={handleSidebarClose}>
-                            <Link href="/help-support">
-                              <HelpCircle className="h-4 w-4" />
-                              <span>Help &amp; Support</span>
-                            </Link>
-                          </SidebarMenuButton>
-                        </SidebarMenuItem>
-                      </SidebarMenu>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                handleSidebarClose();
+                                setOnboardingModalOpen(true);
+                              }}
+                              className="font-semibold text-[#00875A] hover:underline"
+                            >
+                              Connect
+                            </button>
+                          )}
+                        </div>
+                      </div>
                       <SidebarSeparator className="my-1" />
                       <SidebarUserMenu onNavigate={handleSidebarClose} />
                     </SidebarFooter>
@@ -425,37 +468,26 @@ export default function ClientLayout({
 
           {/* Main content column */}
           <div className="flex flex-1 flex-col min-w-0 overflow-hidden">
-            <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center justify-between border-b bg-background/95 backdrop-blur px-4 lg:px-6">
+            <header className="md:hidden sticky top-0 z-30 flex h-14 shrink-0 items-center justify-between border-b bg-background/95 backdrop-blur px-4">
               <div className="flex items-center gap-3 min-w-0">
                 <Button
                   variant="ghost"
                   size="icon"
-                  className="md:hidden shrink-0"
+                  className="shrink-0"
                   aria-label="Open navigation menu"
                   onClick={() => setIsSidebarOpen(true)}
                 >
                   <PanelLeft className="h-5 w-5" />
                 </Button>
-                <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-sm min-w-0">
-                  <Link
-                    href="/dashboard"
-                    className="font-medium text-muted-foreground hover:text-foreground transition-colors hidden sm:inline"
-                  >
-                    BizWapp
-                  </Link>
-                  <span className="text-muted-foreground/60 hidden sm:inline">/</span>
-                  <span className="font-semibold text-foreground truncate">
-                    {getBreadcrumbLabel(pathname)}
-                  </span>
-                </nav>
+                <span className="text-sm font-semibold text-foreground truncate">
+                  {getBreadcrumbLabel(pathname)}
+                </span>
               </div>
-              <div className="flex items-center gap-2">
-                <Button variant="ghost" size="icon" asChild aria-label="Notifications">
-                  <Link href="/notifications">
-                    <Bell className="h-4 w-4" />
-                  </Link>
-                </Button>
-              </div>
+              <Button variant="ghost" size="icon" asChild aria-label="Notifications">
+                <Link href="/notifications">
+                  <Bell className="h-4 w-4" />
+                </Link>
+              </Button>
             </header>
 
             <main className="flex-1 overflow-y-auto">

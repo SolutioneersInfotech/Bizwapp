@@ -24,6 +24,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
 import { useWorkspace } from "@/contexts/WorkspaceContext";
+import { PageContainer, PageHeader } from "@/components/layout/PagePrimitives";
 import usePrefetchQuery from "../../hooks/api/useFetchQuery";
 import {
   AlertCircle,
@@ -430,22 +431,16 @@ export default function AutomationPage() {
   };
 
   return (
-    <div className="container mx-auto p-6 max-w-7xl">
-      <div className="mb-8">
-        <div className="flex items-center gap-3 mb-4">
-          <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary">
-            <Zap className="h-5 w-5 text-primary-foreground" />
+    <PageContainer>
+      <PageHeader
+        title="Automate Your Message Sending"
+        description="Set up and manage automated messaging based on Google Sheets data."
+        badge={
+          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#00875A]/10 text-[#00875A]">
+            <Zap className="h-4 w-4" />
           </div>
-          <div>
-            <h1 className="text-3xl font-bold tracking-tight">
-              Automate Your Message Sending
-            </h1>
-            <p className="text-muted-foreground">
-              Set up and manage automated messaging based on Google Sheets data
-            </p>
-          </div>
-        </div>
-      </div>
+        }
+      />
 
       <Tabs
         value={activeTab}
@@ -1013,6 +1008,6 @@ export default function AutomationPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </div>
+    </PageContainer>
   );
 }
