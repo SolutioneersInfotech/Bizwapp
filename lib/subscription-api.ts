@@ -287,6 +287,25 @@ export async function createBillingCheckout(
   return res.checkout;
 }
 
+export async function createAddonCheckout(
+  workspaceId: string,
+  payload: {
+    addonCode: string;
+    quantity?: number;
+    provider?: BillingProvider;
+    idempotencyKey?: string;
+  },
+): Promise<CheckoutSessionPayload> {
+  const res = await apiFetch<{ checkout: CheckoutSessionPayload }>(
+    `/api/auth/workspaces/${workspaceId}/billing/addons/checkout`,
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+    },
+  );
+  return res.checkout;
+}
+
 export async function verifyBillingCheckout(
   workspaceId: string,
   payload: VerifyCheckoutPayload,
