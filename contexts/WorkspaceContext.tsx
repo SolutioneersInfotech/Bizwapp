@@ -20,6 +20,11 @@ import {
   fetchWhatsAppAccounts,
 } from "@/lib/whatsapp-accounts";
 import { fetchWorkspacePermissions } from "@/lib/enterprise-api";
+import {
+  type EffectiveSubscriptionState,
+  type PlanFeatures,
+  fetchWorkspaceSubscription,
+} from "@/lib/subscription-api";
 
 interface WorkspaceContextType {
   workspaces: WorkspaceSummary[];
@@ -44,6 +49,9 @@ interface WorkspaceContextType {
   effectivePermissions: string[];
   permissionsLoaded: boolean;
   hasPermission: (permission: string) => boolean;
+  subscriptionState: EffectiveSubscriptionState | null;
+  hasEntitlement: (feature: keyof PlanFeatures) => boolean;
+  refreshSubscription: () => Promise<void>;
   refreshWorkspaces: () => Promise<void>;
   switchWorkspace: (workspaceId: string) => Promise<void>;
   createWorkspace: (name: string) => Promise<WorkspaceSummary>;
@@ -70,6 +78,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   const [error, setError] = useState<string | null>(null);
   const [effectivePermissions, setEffectivePermissions] = useState<string[]>([]);
   const [permissionsLoaded, setPermissionsLoaded] = useState(false);
+  const [subscriptionState, setSubscriptionState] = useState<EffectiveSubscriptionState | null>(null);
 
   const resetClientCaches = useCallback(() => {
     clearWorkspaceClientCaches();
@@ -79,6 +88,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     setSelectedPhoneNumberId(null);
     setEffectivePermissions([]);
     setPermissionsLoaded(false);
+    setSubscriptionState(null);
     void queryClient.cancelQueries();
     queryClient.clear();
     setWorkspaceEpoch((e) => e + 1);
@@ -149,6 +159,9 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
             setEffectivePermissions([]);
             setPermissionsLoaded(false);
           });
+        void fetchWorkspaceSubscription(nextId)
+          .then((subRes) => setSubscriptionState(subRes))
+          .catch(() => setSubscriptionState(null));
       }
     } catch (err: any) {
       setError(err?.message || "Failed to load workspaces");
@@ -176,7 +189,23 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       void refreshWorkspaces();
     };
     window.addEventListener("bw:workspace-access-denied", onDenied);
-    return () => window.removeEventListener("bw:workspace-access-denied", onDenied);
+    const hasEntitlement = useCallback(
+    (feature: keyof PlanFeatures) => {
+      if (!subscriptionState || !subscriptionState.enforced) return true;
+      if (subscriptionState.inactiveStatus) return false;
+      return subscriptionState.features?.[feature] === true;
+    },
+    [subscriptionState],
+  );
+
+  const refreshSubscription = useCallback(async () => {
+    const id = activeWorkspace?.id || activeWorkspaceIdState;
+    if (!id) return;
+    const subRes = await fetchWorkspaceSubscription(id);
+    setSubscriptionState(subRes);
+  }, [activeWorkspace?.id, activeWorkspaceIdState]);
+
+  return () => window.removeEventListener("bw:workspace-access-denied", onDenied);
   }, [refreshWorkspaces, resetClientCaches]);
 
   const switchWorkspace = useCallback(
@@ -231,6 +260,22 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     [activeRole, effectivePermissions, permissionsLoaded],
   );
 
+  const hasEntitlement = useCallback(
+    (feature: keyof PlanFeatures) => {
+      if (!subscriptionState || !subscriptionState.enforced) return true;
+      if (subscriptionState.inactiveStatus) return false;
+      return subscriptionState.features?.[feature] === true;
+    },
+    [subscriptionState],
+  );
+
+  const refreshSubscription = useCallback(async () => {
+    const id = activeWorkspace?.id || activeWorkspaceIdState;
+    if (!id) return;
+    const subRes = await fetchWorkspaceSubscription(id);
+    setSubscriptionState(subRes);
+  }, [activeWorkspace?.id, activeWorkspaceIdState]);
+
   return (
     <WorkspaceContext.Provider
       value={{
@@ -256,6 +301,9 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         effectivePermissions,
         permissionsLoaded,
         hasPermission,
+        subscriptionState,
+        hasEntitlement,
+        refreshSubscription,
         refreshWorkspaces,
         switchWorkspace,
         createWorkspace,
