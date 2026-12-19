@@ -4,7 +4,7 @@ import { usePathname } from "next/navigation";
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
 import { AppSidebar } from "@/components/app-sidebar";
-import { Menu, PanelLeft, Search, Zap, Building2 } from "lucide-react";
+import { Menu, PanelLeft, Search, Zap, Building2, Megaphone } from "lucide-react";
 import { WorkspaceSwitcher } from "./WorkspaceSwitcher";
 import { SidebarUserMenu } from "./SidebarUserMenu";
 import {
@@ -90,6 +90,11 @@ const mainMenuItems = [
     title: "Templates",
     icon: FileText,
     url: "/templates",
+  },
+  {
+    title: "Campaigns",
+    icon: Megaphone,
+    url: "/campaigns",
   },
   {
     title: "Reports",
@@ -321,7 +326,9 @@ export default function ClientLayout({
                     <SidebarGroupContent>
                       <SidebarMenu>
                         {mainMenuItems.map((item) => {
-                          const isActive = pathname === item.url; // Check if the route is active
+                          const isActive =
+                            pathname === item.url ||
+                            (item.url !== "/dashboard" && pathname?.startsWith(`${item.url}/`));
 
                           return (
                             <SidebarMenuItem key={item.title}>

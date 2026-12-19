@@ -13,6 +13,7 @@ import {
   HelpCircle,
   Zap,
   Building2,
+  Megaphone,
 } from "lucide-react";
 
 import {
@@ -75,6 +76,11 @@ const mainMenuItems = [
     title: "Templates",
     icon: FileText,
     url: "/templates",
+  },
+  {
+    title: "Campaigns",
+    icon: Megaphone,
+    url: "/campaigns",
   },
   {
     title: "Reports",
@@ -247,7 +253,9 @@ export function AppSidebar() {
           <SidebarGroupContent>
             <SidebarMenu>
               {mainMenuItems.map((item) => {
-                const isActive = pathname === item.url; // Check if the route is active
+                const isActive =
+                  pathname === item.url ||
+                  (item.url !== "/dashboard" && pathname?.startsWith(`${item.url}/`));
 
                 return (
                   <SidebarMenuItem key={item.title}>
