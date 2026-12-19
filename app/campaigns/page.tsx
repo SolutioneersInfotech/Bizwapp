@@ -159,6 +159,7 @@ export default function CampaignsPage() {
   useEffect(() => {
     if (!hasActiveRun || !activeWorkspaceId) return;
     const timer = setInterval(() => {
+      if (typeof document !== "undefined" && document.hidden) return;
       void loadCampaigns(true);
     }, 8000);
     return () => clearInterval(timer);
