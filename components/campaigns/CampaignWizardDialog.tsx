@@ -210,7 +210,7 @@ export function CampaignWizardDialog({
           ? new Date(editingCampaign.schedule.scheduledAt).toISOString().slice(0, 16)
           : "",
       );
-      setTimezone(editingCampaign.schedule?.timezone || timezone);
+      setTimezone((prev) => editingCampaign.schedule?.timezone || prev);
     } else {
       setDraftId(null);
       setName("");

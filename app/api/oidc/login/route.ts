@@ -41,6 +41,7 @@ export async function GET(req: NextRequest) {
     if (!ALLOWED_HINTS.has(idp)) return fail("provider_unavailable");
     if (idp === "apple" && !c.appleEnabled) return fail("provider_unavailable");
     if (idp === "facebook" && !c.facebookEnabled) return fail("provider_unavailable");
+    if (idp === "google" && !c.googleEnabled) return fail("provider_unavailable");
     const configured = await configuredProviders(c.issuer);
     if (!configured.includes(idp)) return fail("provider_unavailable");
   }

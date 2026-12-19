@@ -1,27 +1,30 @@
 "use client";
 
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import usePostData from "@/hooks/api/usePostData";
 
 export default function MetaCallback() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const handledRef = useRef(false);
 
   const code = searchParams?.get("code");
   const error = searchParams?.get("error");
-  const state = searchParams?.get("state");
 
   const { mutate } = usePostData("/api/auth/signup");
 
   useEffect(() => {
+    if (handledRef.current) return;
     if (error) {
+      handledRef.current = true;
       alert("Meta OAuth failed: " + error);
       router.push("/signup");
       return;
     }
 
     if (code) {
+      handledRef.current = true;
       const formDataRaw = sessionStorage.getItem("signupFormData");
       if (!formDataRaw) {
         alert("Session expired or missing form data. Please try again.");
@@ -43,7 +46,7 @@ export default function MetaCallback() {
         },
       });
     }
-  }, [code, error]);
+  }, [code, error, mutate, router]);
 
   return <div>Completing Meta authentication...</div>;
 }
