@@ -74,8 +74,10 @@ describe("B03-B Multi-Tenant Workspace Frontend, RBAC & State Isolation", () => 
     assert.ok(authCtx.includes("setActiveWorkspaceId(null)"));
     assert.ok(authCtx.includes("clearWorkspaceClientCaches()"));
 
-    assert.ok(settingsWs.includes("/invitations"));
-    assert.ok(settingsWs.includes("/audit-events"));
+    const membersTab = fs.readFileSync(path.join(root, "components/settings/MembersTeamsTab.tsx"), "utf8");
+    const enterpriseApi = fs.readFileSync(path.join(root, "lib/enterprise-api.ts"), "utf8");
+    assert.ok(membersTab.includes("/invitations"));
+    assert.ok(enterpriseApi.includes("/audit-logs"));
     assert.ok(invitePage.includes("invalid_invitation"));
     assert.ok(invitePage.includes("invitation_email_mismatch"));
   });

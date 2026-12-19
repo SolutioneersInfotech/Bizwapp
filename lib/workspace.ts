@@ -1,4 +1,4 @@
-export type WorkspaceRole = "owner" | "admin" | "agent" | "viewer";
+export type WorkspaceRole = "owner" | "admin" | "manager" | "agent" | "viewer";
 
 export interface WorkspaceSummary {
   id: string;
@@ -62,11 +62,11 @@ export function clearWorkspaceClientCaches(): void {
 }
 
 export function canReadWorkspace(role: WorkspaceRole | null | undefined): boolean {
-  return role === "owner" || role === "admin" || role === "agent" || role === "viewer";
+  return role === "owner" || role === "admin" || role === "manager" || role === "agent" || role === "viewer";
 }
 
 export function canWriteWorkspace(role: WorkspaceRole | null | undefined): boolean {
-  return role === "owner" || role === "admin" || role === "agent";
+  return role === "owner" || role === "admin" || role === "manager" || role === "agent";
 }
 
 export function canAdminWorkspace(role: WorkspaceRole | null | undefined): boolean {

@@ -1,164 +1,125 @@
 "use client";
 
+import type React from "react";
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import {
-  AlertCircle,
-  Building2,
-  Check,
-  Copy,
-  Loader2,
+  Clock,
+  GitBranch,
+  KeyRound,
+  ListPlus,
+  MessageSquare,
+  ScrollText,
+  Settings2,
   Shield,
-  Trash2,
-  UserPlus,
+  Users,
 } from "lucide-react";
+import { WhatsAppAccountsManager } from "@/components/whatsapp/WhatsAppAccountsManager";
+import { MembersTeamsTab, type EnterpriseInvitation, type EnterpriseMember } from "@/components/settings/MembersTeamsTab";
+import { RolesPermissionsTab } from "@/components/settings/RolesPermissionsTab";
+import { RoutingSlaTab } from "@/components/settings/RoutingSlaTab";
+import { AuditKeysTab } from "@/components/settings/AuditKeysTab";
+import { CustomFieldsTab } from "@/components/settings/CustomFieldsTab";
+import {
+  ErrorState,
+  LoadingState,
+  PageContainer,
+  PageHeader,
+} from "@/components/layout/PagePrimitives";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { useAuth } from "@/contexts/AuthContext";
 import { useWorkspace } from "@/contexts/WorkspaceContext";
 import { useToast } from "@/hooks/use-toast";
 import { apiFetch } from "@/lib/api";
-import type { WorkspaceMember, WorkspaceRole } from "@/lib/workspace";
-import { WhatsAppAccountsManager } from "@/components/whatsapp/WhatsAppAccountsManager";
 import {
-  PageContainer,
-  PageHeader,
-  EmptyState,
-  ErrorState,
-  LoadingState,
-} from "@/components/layout/PagePrimitives";
+  type AuditLogEntry,
+  type CustomFieldDefinitionSummary,
+  type CustomRoleSummary,
+  type RoutingRuleSummary,
+  type SavedReplySummary,
+  type SlaPolicySummary,
+  type TeamSummary,
+  type WorkspaceApiKeySummary,
+  fetchAuditLogs,
+  fetchCustomFields,
+  fetchRoutingRules,
+  fetchSavedReplies,
+  fetchSlaPolicies,
+  fetchWorkspaceApiKeys,
+  fetchWorkspacePermissions,
+  fetchWorkspaceRoles,
+  fetchWorkspaceTeams,
+} from "@/lib/enterprise-api";
 
-interface AuditItem {
-  _id: string;
-  action: string;
-  targetType?: string;
-  createdAt: string;
-  metadata?: Record<string, unknown>;
-}
+type SettingsSectionId =
+  | "general"
+  | "messaging"
+  | "custom-fields"
+  | "members"
+  | "roles"
+  | "routing"
+  | "sla"
+  | "audit"
+  | "apikeys";
 
 export default function WorkspaceSettingsPage() {
+  const { user } = useAuth();
   const {
     activeWorkspace,
     activeWorkspaceId,
-    activeRole,
     canAdmin,
     canOwner,
+    hasPermission,
     refreshWorkspaces,
     isLoading: wsLoading,
   } = useWorkspace();
   const { toast } = useToast();
 
+  const [section, setSection] = useState<SettingsSectionId>("members");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+
+  // General workspace form
   const [wsName, setWsName] = useState("");
   const [businessName, setBusinessName] = useState("");
   const [businessCategory, setBusinessCategory] = useState("");
   const [website, setWebsite] = useState("");
   const [timezone, setTimezone] = useState("UTC");
   const [savingWs, setSavingWs] = useState(false);
-
   const [transferTargetId, setTransferTargetId] = useState("");
   const [transferring, setTransferring] = useState(false);
 
-  const [members, setMembers] = useState<WorkspaceMember[]>([]);
-  const [auditEvents, setAuditEvents] = useState<AuditItem[]>([]);
-  const [loadingMembers, setLoadingMembers] = useState(false);
-  const [error, setError] = useState("");
+  // Enterprise collections
+  const [members, setMembers] = useState<EnterpriseMember[]>([]);
+  const [invitations, setInvitations] = useState<EnterpriseInvitation[]>([]);
+  const [teams, setTeams] = useState<TeamSummary[]>([]);
+  const [builtInRoles, setBuiltInRoles] = useState<Record<string, string[]>>({});
+  const [customRoles, setCustomRoles] = useState<CustomRoleSummary[]>([]);
+  const [allPermissions, setAllPermissions] = useState<string[]>([]);
+  const [routingRules, setRoutingRules] = useState<RoutingRuleSummary[]>([]);
+  const [slaPolicies, setSlaPolicies] = useState<SlaPolicySummary[]>([]);
+  const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
+  const [apiKeys, setApiKeys] = useState<WorkspaceApiKeySummary[]>([]);
+  const [customFields, setCustomFields] = useState<CustomFieldDefinitionSummary[]>([]);
+  const [savedReplies, setSavedReplies] = useState<SavedReplySummary[]>([]);
 
-  const [inviteEmail, setInviteEmail] = useState("");
-  const [inviteRole, setInviteRole] = useState<"admin" | "agent" | "viewer">("agent");
-  const [inviting, setInviting] = useState(false);
-  const [inviteLink, setInviteLink] = useState("");
-  const [copied, setCopied] = useState(false);
-
-  const loadWorkspaceData = useCallback(async () => {
-    if (!activeWorkspaceId) return;
-    setLoadingMembers(true);
-    setError("");
-    try {
-      const membersRes = await apiFetch<{ members: WorkspaceMember[] }>(
-        `/api/auth/workspaces/${activeWorkspaceId}/members`,
-      );
-      setMembers(Array.isArray(membersRes?.members) ? membersRes.members : []);
-
-      if (canAdmin) {
-        const auditRes = await apiFetch<{ events: AuditItem[] }>(
-          `/api/auth/workspaces/${activeWorkspaceId}/audit-events`,
-        );
-        setAuditEvents(Array.isArray(auditRes?.events) ? auditRes.events : []);
-      } else {
-        setAuditEvents([]);
-      }
-    } catch (err: any) {
-      setError(err?.message || "Failed to load workspace details.");
-    } finally {
-      setLoadingMembers(false);
-    }
-  }, [activeWorkspaceId, canAdmin]);
-
-  useEffect(() => {
-    void loadWorkspaceData();
-  }, [loadWorkspaceData]);
-
-  const handleInvite = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!activeWorkspaceId || inviting) return;
-    setInviting(true);
-    setInviteLink("");
-    try {
-      const res = await apiFetch<{
-        invitation: { inviteToken: string; email: string; role: string };
-      }>(`/api/auth/workspaces/${activeWorkspaceId}/invitations`, {
-        method: "POST",
-        body: JSON.stringify({ email: inviteEmail.trim(), role: inviteRole }),
-      });
-      const origin = typeof window !== "undefined" ? window.location.origin : "";
-      setInviteLink(`${origin}/workspaces/invite?token=${res.invitation.inviteToken}`);
-      setInviteEmail("");
-      toast({
-        title: "Invitation created",
-        description: `Share the invite link with ${res.invitation.email}.`,
-      });
-      void loadWorkspaceData();
-    } catch (err: any) {
-      toast({
-        title: "Invitation failed",
-        description: err?.message || "Could not create invitation.",
-        variant: "destructive",
-      });
-    } finally {
-      setInviting(false);
-    }
-  };
-
-  const handleRoleChange = async (memberId: string, role: WorkspaceRole) => {
-    if (!activeWorkspaceId) return;
-    try {
-      await apiFetch(`/api/auth/workspaces/${activeWorkspaceId}/members/${memberId}`, {
-        method: "PATCH",
-        body: JSON.stringify({ role }),
-      });
-      toast({ title: "Role updated" });
-      void loadWorkspaceData();
-    } catch (err: any) {
-      toast({
-        title: "Update failed",
-        description: err?.message || "Could not update role.",
-        variant: "destructive",
-      });
-    }
-  };
-
-  const handleRemoveMember = async (memberId: string) => {
-    if (!activeWorkspaceId) return;
-    try {
-      await apiFetch(`/api/auth/workspaces/${activeWorkspaceId}/members/${memberId}`, {
-        method: "DELETE",
-      });
-      toast({ title: "Member removed" });
-      void loadWorkspaceData();
-    } catch (err: any) {
-      toast({
-        title: "Removal failed",
-        description: err?.message || "Could not remove member.",
-        variant: "destructive",
-      });
-    }
-  };
+  const canManageTeam = hasPermission("team:manage") || canAdmin;
+  const canReadTeam = hasPermission("team:read") || canManageTeam;
+  const canManageRoles = hasPermission("roles:manage") || canAdmin;
+  const canReadAudit = hasPermission("audit:read") || canAdmin;
+  const canManageApiKeys = hasPermission("apikeys:manage") || canAdmin;
+  const canWriteContacts = hasPermission("contacts:write") || canAdmin;
+  const canReplyInbox = hasPermission("inbox:reply") || canAdmin;
 
   useEffect(() => {
     if (activeWorkspace) {
@@ -170,7 +131,75 @@ export default function WorkspaceSettingsPage() {
     }
   }, [activeWorkspace]);
 
-  const handleSaveWorkspaceSettings = async (e: React.FormEvent) => {
+  const loadEnterpriseData = useCallback(async () => {
+    if (!activeWorkspaceId) return;
+    setLoading(true);
+    setError("");
+    try {
+      const [
+        membersRes,
+        permCatalog,
+        rolesRes,
+        teamsRes,
+        rulesRes,
+        slaRes,
+        fieldsRes,
+        repliesRes,
+        auditRes,
+        keysRes,
+      ] = await Promise.all([
+        apiFetch<{ members: EnterpriseMember[]; invitations?: EnterpriseInvitation[] }>(
+          `/api/auth/workspaces/${activeWorkspaceId}/members`,
+        ),
+        fetchWorkspacePermissions(activeWorkspaceId).catch(() => null),
+        canReadTeam ? fetchWorkspaceRoles(activeWorkspaceId).catch(() => null) : Promise.resolve(null),
+        canReadTeam ? fetchWorkspaceTeams(activeWorkspaceId).catch(() => []) : Promise.resolve([]),
+        canReadTeam ? fetchRoutingRules(activeWorkspaceId).catch(() => []) : Promise.resolve([]),
+        canReadTeam ? fetchSlaPolicies(activeWorkspaceId).catch(() => []) : Promise.resolve([]),
+        fetchCustomFields(activeWorkspaceId).catch(() => []),
+        fetchSavedReplies(activeWorkspaceId).catch(() => []),
+        canReadAudit ? fetchAuditLogs(activeWorkspaceId, { limit: 50 }).catch(() => null) : Promise.resolve(null),
+        canManageApiKeys ? fetchWorkspaceApiKeys(activeWorkspaceId).catch(() => []) : Promise.resolve([]),
+      ]);
+
+      setMembers(Array.isArray(membersRes?.members) ? membersRes.members : []);
+      setInvitations(Array.isArray(membersRes?.invitations) ? membersRes.invitations : []);
+      if (permCatalog) {
+        setAllPermissions(permCatalog.permissions || []);
+        setBuiltInRoles(permCatalog.builtInRoles || {});
+      }
+      if (rolesRes) {
+        if (Array.isArray(rolesRes.builtIn)) {
+          const map: Record<string, string[]> = {};
+          for (const item of rolesRes.builtIn as unknown as Array<{ slug?: string; name?: string; permissions?: string[] }>) {
+            const key = item.slug || item.name || "";
+            if (key) map[key] = Array.isArray(item.permissions) ? item.permissions : [];
+          }
+          setBuiltInRoles(map);
+        } else {
+          setBuiltInRoles(rolesRes.builtIn || permCatalog?.builtInRoles || {});
+        }
+        setCustomRoles(rolesRes.custom || []);
+      }
+      setTeams(teamsRes);
+      setRoutingRules(rulesRes);
+      setSlaPolicies(slaRes);
+      setCustomFields(fieldsRes);
+      setSavedReplies(repliesRes);
+      setAuditLogs(auditRes?.logs || []);
+      setApiKeys(keysRes);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Failed to load workspace settings.");
+    } finally {
+      setLoading(false);
+    }
+  }, [activeWorkspaceId, canReadTeam, canReadAudit, canManageApiKeys]);
+
+  useEffect(() => {
+    void loadEnterpriseData();
+  }, [loadEnterpriseData]);
+
+  const handleSaveGeneral = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeWorkspaceId || !wsName.trim()) return;
     setSavingWs(true);
@@ -187,10 +216,10 @@ export default function WorkspaceSettingsPage() {
       });
       await refreshWorkspaces();
       toast({ title: "Workspace settings updated" });
-    } catch (err: any) {
+    } catch (err: unknown) {
       toast({
         title: "Update failed",
-        description: err?.message || "Could not update workspace details.",
+        description: err instanceof Error ? err.message : "Could not update workspace details.",
         variant: "destructive",
       });
     } finally {
@@ -208,15 +237,15 @@ export default function WorkspaceSettingsPage() {
         body: JSON.stringify({ targetUserId: transferTargetId }),
       });
       setTransferTargetId("");
-      await Promise.all([refreshWorkspaces(), loadWorkspaceData()]);
+      await Promise.all([refreshWorkspaces(), loadEnterpriseData()]);
       toast({
         title: "Ownership transferred",
         description: "Workspace ownership has been transferred and your role is now Admin.",
       });
-    } catch (err: any) {
+    } catch (err: unknown) {
       toast({
         title: "Transfer failed",
-        description: err?.message || "Could not transfer workspace ownership.",
+        description: err instanceof Error ? err.message : "Could not transfer ownership.",
         variant: "destructive",
       });
     } finally {
@@ -224,298 +253,287 @@ export default function WorkspaceSettingsPage() {
     }
   };
 
-  const copyInviteLink = async () => {
-    if (!inviteLink) return;
-    await navigator.clipboard.writeText(inviteLink);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-  };
-
-  if (wsLoading) {
+  if (wsLoading && !activeWorkspace) {
     return (
-      <div className="flex items-center justify-center py-20 text-sm text-[#475569]">
-        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-        Loading workspace...
-      </div>
+      <PageContainer>
+        <LoadingState label="Loading workspace settings..." />
+      </PageContainer>
     );
   }
 
-  if (!activeWorkspace) {
+  if (!activeWorkspaceId) {
     return (
-      <PageContainer maxWidth="5xl">
-        <EmptyState
-          icon={<Building2 className="h-5 w-5 text-[#00875A]" />}
-          title="No Active Workspace"
-          description="Select or create a workspace from the sidebar to manage team members and roles."
+      <PageContainer>
+        <ErrorState
+          title="No active workspace"
+          message="Select or create a workspace to configure settings."
         />
       </PageContainer>
     );
   }
 
+  const navGroups: Array<{
+    label: string;
+    items: Array<{ id: SettingsSectionId; label: string; icon: React.ComponentType<{ className?: string }>; visible: boolean }>;
+  }> = [
+    {
+      label: "WORKSPACE",
+      items: [
+        { id: "general", label: "General", icon: Settings2, visible: true },
+        { id: "messaging", label: "Messaging accounts", icon: MessageSquare, visible: true },
+        { id: "custom-fields", label: "Custom fields & replies", icon: ListPlus, visible: true },
+      ],
+    },
+    {
+      label: "TEAM MANAGEMENT",
+      items: [
+        { id: "members", label: "Members & teams", icon: Users, visible: canReadTeam },
+        { id: "roles", label: "Roles & permissions", icon: Shield, visible: canReadTeam },
+        { id: "routing", label: "Routing rules", icon: GitBranch, visible: canReadTeam },
+        { id: "sla", label: "Business hours & SLA", icon: Clock, visible: canReadTeam },
+      ],
+    },
+    {
+      label: "ADMINISTRATION",
+      items: [
+        { id: "audit", label: "Audit logs", icon: ScrollText, visible: canReadAudit },
+        { id: "apikeys", label: "API keys", icon: KeyRound, visible: canManageApiKeys },
+      ],
+    },
+  ];
+
+  const currentUserId =
+    (user as { id?: string; _id?: string } | null)?.id || (user as { _id?: string } | null)?._id;
+
   return (
-    <PageContainer maxWidth="5xl">
+    <PageContainer className="space-y-6">
       <PageHeader
-        title={activeWorkspace.name}
-        description={`Workspace & Team · Slug: ${activeWorkspace.slug}`}
-        badge={
-          <div className="inline-flex items-center gap-1.5 rounded-full border border-border bg-muted/60 px-3 py-1 text-xs font-semibold text-foreground">
-            <Shield className="h-3.5 w-3.5 text-[#00875A]" />
-            <span className="capitalize">Your role: {activeRole}</span>
-          </div>
+        title="Settings"
+        description={`Manage ${activeWorkspace?.name || "your workspace"} configuration, team access, routing, and security.`}
+        actions={
+          <Button variant="outline" size="sm" asChild>
+            <Link href="/settings">Account settings</Link>
+          </Button>
         }
       />
 
-      {error && (
-        <ErrorState
-          title="Workspace action failed"
-          message={error}
-        />
-      )}
+      {error && <ErrorState message={error} onRetry={() => void loadEnterpriseData()} />}
 
-      {/* WhatsApp Business Accounts */}
-      <WhatsAppAccountsManager />
-
-      {canAdmin && (
-        <div className="rounded-xl border border-border bg-card p-6 space-y-4">
-          <div className="flex items-center gap-2">
-            <UserPlus className="h-5 w-5 text-[#00875A]" />
-            <h2 className="text-lg font-semibold tracking-tight text-foreground">Invite Team Member</h2>
+      <div className="flex flex-col gap-6 lg:flex-row">
+        {/* Sub-navigation */}
+        <aside className="w-full shrink-0 lg:w-60">
+          <div className="rounded-xl border border-border bg-card p-3 space-y-5">
+            {navGroups.map((group) => {
+              const visibleItems = group.items.filter((item) => item.visible);
+              if (visibleItems.length === 0) return null;
+              return (
+                <div key={group.label} className="space-y-1">
+                  <div className="px-2.5 pb-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                    {group.label}
+                  </div>
+                  {visibleItems.map((item) => {
+                    const Icon = item.icon;
+                    const active = section === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => setSection(item.id)}
+                        className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm transition-colors ${
+                          active
+                            ? "bg-[#00875A]/10 font-medium text-[#00875A]"
+                            : "text-foreground/80 hover:bg-muted hover:text-foreground"
+                        }`}
+                      >
+                        <Icon className="h-4 w-4 shrink-0" />
+                        <span className="truncate">{item.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              );
+            })}
           </div>
+        </aside>
 
-          <form onSubmit={handleInvite} className="grid gap-3 sm:grid-cols-12">
-            <input
-              type="email"
-              required
-              value={inviteEmail}
-              onChange={(e) => setInviteEmail(e.target.value)}
-              placeholder="teammate@company.com"
-              className="sm:col-span-6 rounded-xl border border-border bg-background px-3.5 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-[#00875A]"
+        {/* Active Panel */}
+        <div className="min-w-0 flex-1 space-y-6">
+          {loading && members.length === 0 ? (
+            <LoadingState label="Loading workspace configuration..." />
+          ) : null}
+
+          {section === "general" && (
+            <div className="space-y-6">
+              <Card>
+                <CardHeader>
+                  <CardTitle className="text-base font-semibold">Workspace details</CardTitle>
+                  <CardDescription>
+                    Update your business profile, website, and default reporting timezone.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent>
+                  <form onSubmit={(e) => void handleSaveGeneral(e)} className="grid gap-4 sm:grid-cols-2">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="ws-name">Workspace name</Label>
+                      <Input
+                        id="ws-name"
+                        required
+                        disabled={!canAdmin}
+                        value={wsName}
+                        onChange={(e) => setWsName(e.target.value)}
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="ws-business">Business name</Label>
+                      <Input
+                        id="ws-business"
+                        disabled={!canAdmin}
+                        value={businessName}
+                        onChange={(e) => setBusinessName(e.target.value)}
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="ws-category">Category</Label>
+                      <Input
+                        id="ws-category"
+                        disabled={!canAdmin}
+                        value={businessCategory}
+                        onChange={(e) => setBusinessCategory(e.target.value)}
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="ws-website">Website</Label>
+                      <Input
+                        id="ws-website"
+                        disabled={!canAdmin}
+                        value={website}
+                        onChange={(e) => setWebsite(e.target.value)}
+                      />
+                    </div>
+                    <div className="space-y-1.5 sm:col-span-2">
+                      <Label htmlFor="ws-tz">Timezone</Label>
+                      <Input
+                        id="ws-tz"
+                        disabled={!canAdmin}
+                        value={timezone}
+                        onChange={(e) => setTimezone(e.target.value)}
+                      />
+                    </div>
+                    {canAdmin && (
+                      <div className="sm:col-span-2 flex justify-end">
+                        <Button
+                          type="submit"
+                          disabled={savingWs}
+                          className="bg-[#00875A] text-white hover:bg-[#064E3B]"
+                        >
+                          {savingWs ? "Saving..." : "Save changes"}
+                        </Button>
+                      </div>
+                    )}
+                  </form>
+                </CardContent>
+              </Card>
+
+              {canOwner && (
+                <Card>
+                  <CardHeader>
+                    <CardTitle className="text-base font-semibold">Transfer ownership</CardTitle>
+                    <CardDescription>
+                      Transfer full workspace ownership to another active member. Your role becomes Admin.
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent>
+                    <form onSubmit={(e) => void handleTransferOwnership(e)} className="flex flex-col gap-3 sm:flex-row sm:items-end">
+                      <div className="flex-1 space-y-1.5">
+                        <Label htmlFor="transfer-target">New owner</Label>
+                        <Select value={transferTargetId} onValueChange={setTransferTargetId}>
+                          <SelectTrigger id="transfer-target">
+                            <SelectValue placeholder="Select a workspace member" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {members
+                              .filter((m) => m.role !== "owner")
+                              .map((m) => (
+                                <SelectItem key={m.userId} value={m.userId}>
+                                  {[m.firstName, m.lastName].filter(Boolean).join(" ").trim() || m.email}
+                                </SelectItem>
+                              ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                      <Button type="submit" variant="destructive" disabled={!transferTargetId || transferring}>
+                        {transferring ? "Transferring..." : "Transfer ownership"}
+                      </Button>
+                    </form>
+                  </CardContent>
+                </Card>
+              )}
+            </div>
+          )}
+
+          {section === "messaging" && <WhatsAppAccountsManager />}
+
+          {section === "custom-fields" && (
+            <CustomFieldsTab
+              workspaceId={activeWorkspaceId}
+              customFields={customFields}
+              savedReplies={savedReplies}
+              canWriteContacts={canWriteContacts}
+              canReplyInbox={canReplyInbox}
+              onRefresh={loadEnterpriseData}
             />
-            <select
-              value={inviteRole}
-              onChange={(e) => setInviteRole(e.target.value as "admin" | "agent" | "viewer")}
-              className="sm:col-span-3 rounded-xl border border-border bg-background px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-[#00875A]"
-            >
-              <option value="agent">Agent</option>
-              <option value="viewer">Viewer</option>
-              <option value="admin">Admin</option>
-            </select>
-            <button
-              type="submit"
-              disabled={inviting}
-              className="sm:col-span-3 inline-flex items-center justify-center gap-2 rounded-xl bg-[#00875A] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#064E3B] disabled:opacity-60"
-            >
-              {inviting && <Loader2 className="h-4 w-4 animate-spin" />}
-              <span>Generate Invite</span>
-            </button>
-          </form>
+          )}
 
-          {inviteLink && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#10B981]/30 bg-[#D1FAE5]/40 p-3 text-xs text-[#064E3B]">
-              <span className="truncate font-mono">{inviteLink}</span>
-              <button
-                type="button"
-                onClick={copyInviteLink}
-                className="inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-1 font-semibold text-[#064E3B] border border-[#064E3B]/20"
-              >
-                {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-                <span>{copied ? "Copied" : "Copy Link"}</span>
-              </button>
-            </div>
+          {section === "members" && (
+            <MembersTeamsTab
+              workspaceId={activeWorkspaceId}
+              members={members}
+              invitations={invitations}
+              teams={teams}
+              customRoles={customRoles}
+              canManageTeam={canManageTeam}
+              canOwner={canOwner}
+              currentUserId={currentUserId}
+              onRefresh={loadEnterpriseData}
+            />
+          )}
+
+          {section === "roles" && (
+            <RolesPermissionsTab
+              workspaceId={activeWorkspaceId}
+              builtInRoles={builtInRoles}
+              customRoles={customRoles}
+              allPermissions={allPermissions}
+              canManageRoles={canManageRoles}
+              onRefresh={loadEnterpriseData}
+            />
+          )}
+
+          {(section === "routing" || section === "sla") && (
+            <RoutingSlaTab
+              workspaceId={activeWorkspaceId}
+              mode={section}
+              rules={routingRules}
+              policies={slaPolicies}
+              teams={teams}
+              canManageTeam={canManageTeam}
+              onRefresh={loadEnterpriseData}
+            />
+          )}
+
+          {(section === "audit" || section === "apikeys") && (
+            <AuditKeysTab
+              workspaceId={activeWorkspaceId}
+              mode={section === "audit" ? "audit" : "apikeys"}
+              auditLogs={auditLogs}
+              apiKeys={apiKeys}
+              allPermissions={allPermissions}
+              canManageKeys={canManageApiKeys}
+              onRefresh={loadEnterpriseData}
+            />
           )}
         </div>
-      )}
-
-      <div className="rounded-2xl border border-[#E2E8F0] bg-white p-6 space-y-4">
-        <h2 className="font-heading text-lg font-bold text-[#0F172A]">
-          Team Members ({members.length})
-        </h2>
-
-        {loadingMembers ? (
-          <p className="text-sm text-[#475569]">Loading members...</p>
-        ) : members.length === 0 ? (
-          <p className="text-sm text-[#475569]">No active members in this workspace.</p>
-        ) : (
-          <div className="divide-y divide-[#E2E8F0]">
-            {members.map((m) => (
-              <div key={m.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
-                <div>
-                  <p className="text-sm font-semibold text-[#0F172A]">
-                    {[m.firstName, m.lastName].filter(Boolean).join(" ") || m.email}
-                  </p>
-                  <p className="text-xs text-[#475569]">{m.email}</p>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  {canAdmin && (m.role !== "owner" || canOwner) ? (
-                    <select
-                      value={m.role}
-                      onChange={(e) => void handleRoleChange(m.id, e.target.value as WorkspaceRole)}
-                      className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-1.5 text-xs font-medium text-[#0F172A]"
-                    >
-                      {canOwner && <option value="owner">Owner</option>}
-                      <option value="admin">Admin</option>
-                      <option value="agent">Agent</option>
-                      <option value="viewer">Viewer</option>
-                    </select>
-                  ) : (
-                    <span className="rounded-full bg-[#F8FAFC] px-2.5 py-1 text-xs font-semibold capitalize text-[#475569]">
-                      {m.role}
-                    </span>
-                  )}
-
-                  {canAdmin && (m.role !== "owner" || canOwner) && (
-                    <button
-                      type="button"
-                      onClick={() => void handleRemoveMember(m.id)}
-                      title="Remove member"
-                      className="rounded-lg p-1.5 text-rose-600 hover:bg-rose-50"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
       </div>
-
-      {canAdmin && (
-        <form
-          onSubmit={(e) => void handleSaveWorkspaceSettings(e)}
-          className="rounded-2xl border border-[#E2E8F0] bg-white p-6 space-y-4"
-        >
-          <h2 className="font-heading text-lg font-bold text-[#0F172A]">
-            Business Details &amp; Timezone
-          </h2>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div className="space-y-1">
-              <label className="text-xs font-medium text-[#475569]">Workspace Name</label>
-              <input
-                type="text"
-                required
-                value={wsName}
-                onChange={(e) => setWsName(e.target.value)}
-                className="w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2 text-sm text-[#0F172A] outline-none focus:border-[#00875A]"
-              />
-            </div>
-            <div className="space-y-1">
-              <label className="text-xs font-medium text-[#475569]">Legal / Business Name</label>
-              <input
-                type="text"
-                value={businessName}
-                onChange={(e) => setBusinessName(e.target.value)}
-                placeholder="Acme Retail Pvt. Ltd."
-                className="w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2 text-sm text-[#0F172A] outline-none focus:border-[#00875A]"
-              />
-            </div>
-            <div className="space-y-1">
-              <label className="text-xs font-medium text-[#475569]">Industry / Category</label>
-              <input
-                type="text"
-                value={businessCategory}
-                onChange={(e) => setBusinessCategory(e.target.value)}
-                placeholder="E-commerce, SaaS, Healthcare..."
-                className="w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2 text-sm text-[#0F172A] outline-none focus:border-[#00875A]"
-              />
-            </div>
-            <div className="space-y-1">
-              <label className="text-xs font-medium text-[#475569]">Website</label>
-              <input
-                type="url"
-                value={website}
-                onChange={(e) => setWebsite(e.target.value)}
-                placeholder="https://example.com"
-                className="w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2 text-sm text-[#0F172A] outline-none focus:border-[#00875A]"
-              />
-            </div>
-            <div className="space-y-1 sm:col-span-2">
-              <label className="text-xs font-medium text-[#475569]">Workspace Timezone</label>
-              <select
-                value={timezone}
-                onChange={(e) => setTimezone(e.target.value)}
-                className="w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2 text-sm text-[#0F172A] outline-none focus:border-[#00875A]"
-              >
-                <option value="UTC">UTC</option>
-                <option value="Asia/Kolkata">Asia/Kolkata (IST)</option>
-                <option value="America/New_York">America/New_York (ET)</option>
-                <option value="America/Los_Angeles">America/Los_Angeles (PT)</option>
-                <option value="Europe/London">Europe/London (GMT/BST)</option>
-                <option value="Asia/Dubai">Asia/Dubai (GST)</option>
-                <option value="Asia/Singapore">Asia/Singapore (SGT)</option>
-              </select>
-            </div>
-          </div>
-          <div className="flex justify-end">
-            <button
-              type="submit"
-              disabled={savingWs}
-              className="inline-flex items-center gap-2 rounded-xl bg-[#00875A] px-4 py-2 text-sm font-semibold text-white hover:bg-[#064E3B] disabled:opacity-60"
-            >
-              {savingWs ? "Saving..." : "Save Business Details"}
-            </button>
-          </div>
-        </form>
-      )}
-
-      {canOwner && members.some((m) => m.role !== "owner") && (
-        <form
-          onSubmit={(e) => void handleTransferOwnership(e)}
-          className="rounded-2xl border border-amber-200 bg-amber-50/40 p-6 space-y-3"
-        >
-          <h2 className="font-heading text-base font-bold text-[#0F172A]">
-            Transfer Workspace Ownership
-          </h2>
-          <p className="text-xs text-[#475569]">
-            Transfer ownership to another active workspace member. Your role will be changed to Admin.
-          </p>
-          <div className="flex flex-wrap items-center gap-3">
-            <select
-              value={transferTargetId}
-              onChange={(e) => setTransferTargetId(e.target.value)}
-              required
-              className="flex-1 min-w-[220px] rounded-xl border border-[#E2E8F0] bg-white px-3 py-2 text-sm text-[#0F172A]"
-            >
-              <option value="">Select new owner...</option>
-              {members
-                .filter((m) => m.role !== "owner")
-                .map((m) => (
-                  <option key={m.userId} value={m.userId}>
-                    {[m.firstName, m.lastName].filter(Boolean).join(" ") || m.email} ({m.role})
-                  </option>
-                ))}
-            </select>
-            <button
-              type="submit"
-              disabled={transferring || !transferTargetId}
-              className="rounded-xl bg-amber-600 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-700 disabled:opacity-50"
-            >
-              {transferring ? "Transferring..." : "Transfer Ownership"}
-            </button>
-          </div>
-        </form>
-      )}
-
-      {canAdmin && (
-        <div className="rounded-2xl border border-[#E2E8F0] bg-white p-6 space-y-3">
-          <h2 className="font-heading text-lg font-bold text-[#0F172A]">Recent Audit Events</h2>
-          {auditEvents.length === 0 ? (
-            <p className="text-sm text-[#475569]">No audit events recorded yet.</p>
-          ) : (
-            <div className="divide-y divide-[#E2E8F0] text-xs">
-              {auditEvents.slice(0, 20).map((ev) => (
-                <div key={ev._id} className="flex items-center justify-between gap-2 py-2">
-                  <span className="font-mono font-medium text-[#0F172A]">{ev.action}</span>
-                  <span className="text-[#475569]">
-                    {new Date(ev.createdAt).toLocaleString()}
-                  </span>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
     </PageContainer>
   );
 }

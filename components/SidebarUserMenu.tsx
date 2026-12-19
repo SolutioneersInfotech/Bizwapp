@@ -1,12 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   Building2,
   Check,
   ChevronsUpDown,
+  CircleDot,
   HelpCircle,
   Bell,
   Laptop,
@@ -19,6 +20,11 @@ import {
   User,
 } from "lucide-react";
 import { useTheme } from "next-themes";
+import {
+  type AgentAvailability,
+  fetchWorkspacePresence,
+  updateMyPresence,
+} from "@/lib/enterprise-api";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
   DropdownMenu,
@@ -48,6 +54,52 @@ export function SidebarUserMenu({ onNavigate }: SidebarUserMenuProps) {
   const { theme, setTheme } = useTheme();
   const { toast } = useToast();
   const [signingOut, setSigningOut] = useState(false);
+  const [availability, setAvailability] = useState<AgentAvailability>("online");
+  const [updatingPresence, setUpdatingPresence] = useState(false);
+
+  useEffect(() => {
+    const wsId = activeWorkspace?.id;
+    const currentUserId = (user as { id?: string; _id?: string } | null)?.id || (user as { _id?: string } | null)?._id;
+    if (!wsId || !currentUserId) return;
+    let cancelled = false;
+    fetchWorkspacePresence(wsId)
+      .then((list) => {
+        if (cancelled) return;
+        const mine = list.find((p) => String(p.userId) === String(currentUserId));
+        if (mine?.availability) setAvailability(mine.availability);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [activeWorkspace?.id, user]);
+
+  const handleAvailabilityChange = async (next: AgentAvailability) => {
+    if (!activeWorkspace?.id || updatingPresence) return;
+    setUpdatingPresence(true);
+    const prev = availability;
+    setAvailability(next);
+    try {
+      await updateMyPresence(activeWorkspace.id, { availability: next });
+      toast({ title: `Status set to ${next}` });
+    } catch (err: unknown) {
+      setAvailability(prev);
+      toast({
+        title: "Availability update failed",
+        description: err instanceof Error ? err.message : "Could not update availability.",
+        variant: "destructive",
+      });
+    } finally {
+      setUpdatingPresence(false);
+    }
+  };
+
+  const availabilityDotClass =
+    availability === "online"
+      ? "bg-emerald-500"
+      : availability === "away"
+        ? "bg-amber-500"
+        : "bg-slate-400";
 
   const fullName =
     [user?.firstName, user?.lastName].filter(Boolean).join(" ").trim() ||
@@ -100,12 +152,18 @@ export function SidebarUserMenu({ onNavigate }: SidebarUserMenuProps) {
               aria-label="User profile menu"
               className="data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground"
             >
-              <Avatar className="h-8 w-8 rounded-lg">
-                <AvatarImage src={user?.avatar} alt={fullName} />
-                <AvatarFallback className="rounded-lg bg-[#00875A]/10 text-[#00875A] font-semibold">
-                  {initials}
-                </AvatarFallback>
-              </Avatar>
+              <div className="relative">
+                <Avatar className="h-8 w-8 rounded-lg">
+                  <AvatarImage src={user?.avatar} alt={fullName} />
+                  <AvatarFallback className="rounded-lg bg-[#00875A]/10 text-[#00875A] font-semibold">
+                    {initials}
+                  </AvatarFallback>
+                </Avatar>
+                <span
+                  aria-label={`Availability: ${availability}`}
+                  className={`absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full ring-2 ring-background ${availabilityDotClass}`}
+                />
+              </div>
               <div className="grid flex-1 text-left text-sm leading-tight">
                 <span className="truncate font-semibold">{fullName}</span>
                 <span className="truncate text-xs text-muted-foreground">
@@ -138,6 +196,41 @@ export function SidebarUserMenu({ onNavigate }: SidebarUserMenuProps) {
             </DropdownMenuLabel>
 
             <DropdownMenuSeparator />
+
+            {activeWorkspace?.id && (
+              <>
+                <DropdownMenuSub>
+                  <DropdownMenuSubTrigger className="cursor-pointer">
+                    <CircleDot className="mr-2 h-4 w-4" />
+                    <span className="flex-1">Availability</span>
+                    <span className="ml-2 text-xs capitalize text-muted-foreground">{availability}</span>
+                  </DropdownMenuSubTrigger>
+                  <DropdownMenuSubContent>
+                    {(["online", "away", "offline"] as const).map((status) => (
+                      <DropdownMenuItem
+                        key={status}
+                        onClick={() => void handleAvailabilityChange(status)}
+                        className="cursor-pointer capitalize"
+                        disabled={updatingPresence}
+                      >
+                        <span
+                          className={`mr-2 h-2 w-2 rounded-full ${
+                            status === "online"
+                              ? "bg-emerald-500"
+                              : status === "away"
+                                ? "bg-amber-500"
+                                : "bg-slate-400"
+                          }`}
+                        />
+                        {status}
+                        {availability === status && <Check className="ml-auto h-4 w-4" />}
+                      </DropdownMenuItem>
+                    ))}
+                  </DropdownMenuSubContent>
+                </DropdownMenuSub>
+                <DropdownMenuSeparator />
+              </>
+            )}
 
             <DropdownMenuGroup>
               <DropdownMenuItem asChild>
@@ -193,6 +286,41 @@ export function SidebarUserMenu({ onNavigate }: SidebarUserMenuProps) {
             </DropdownMenuGroup>
 
             <DropdownMenuSeparator />
+
+            {activeWorkspace?.id && (
+              <>
+                <DropdownMenuSub>
+                  <DropdownMenuSubTrigger className="cursor-pointer">
+                    <CircleDot className="mr-2 h-4 w-4" />
+                    <span className="flex-1">Availability</span>
+                    <span className="ml-2 text-xs capitalize text-muted-foreground">{availability}</span>
+                  </DropdownMenuSubTrigger>
+                  <DropdownMenuSubContent>
+                    {(["online", "away", "offline"] as const).map((status) => (
+                      <DropdownMenuItem
+                        key={status}
+                        onClick={() => void handleAvailabilityChange(status)}
+                        className="cursor-pointer capitalize"
+                        disabled={updatingPresence}
+                      >
+                        <span
+                          className={`mr-2 h-2 w-2 rounded-full ${
+                            status === "online"
+                              ? "bg-emerald-500"
+                              : status === "away"
+                                ? "bg-amber-500"
+                                : "bg-slate-400"
+                          }`}
+                        />
+                        {status}
+                        {availability === status && <Check className="ml-auto h-4 w-4" />}
+                      </DropdownMenuItem>
+                    ))}
+                  </DropdownMenuSubContent>
+                </DropdownMenuSub>
+                <DropdownMenuSeparator />
+              </>
+            )}
             <DropdownMenuSub>
               <DropdownMenuSubTrigger className="flex items-center gap-2 cursor-pointer">
                 <Palette className="h-4 w-4" />
@@ -225,6 +353,41 @@ export function SidebarUserMenu({ onNavigate }: SidebarUserMenuProps) {
             {workspaces.length > 0 && (
               <>
                 <DropdownMenuSeparator />
+
+            {activeWorkspace?.id && (
+              <>
+                <DropdownMenuSub>
+                  <DropdownMenuSubTrigger className="cursor-pointer">
+                    <CircleDot className="mr-2 h-4 w-4" />
+                    <span className="flex-1">Availability</span>
+                    <span className="ml-2 text-xs capitalize text-muted-foreground">{availability}</span>
+                  </DropdownMenuSubTrigger>
+                  <DropdownMenuSubContent>
+                    {(["online", "away", "offline"] as const).map((status) => (
+                      <DropdownMenuItem
+                        key={status}
+                        onClick={() => void handleAvailabilityChange(status)}
+                        className="cursor-pointer capitalize"
+                        disabled={updatingPresence}
+                      >
+                        <span
+                          className={`mr-2 h-2 w-2 rounded-full ${
+                            status === "online"
+                              ? "bg-emerald-500"
+                              : status === "away"
+                                ? "bg-amber-500"
+                                : "bg-slate-400"
+                          }`}
+                        />
+                        {status}
+                        {availability === status && <Check className="ml-auto h-4 w-4" />}
+                      </DropdownMenuItem>
+                    ))}
+                  </DropdownMenuSubContent>
+                </DropdownMenuSub>
+                <DropdownMenuSeparator />
+              </>
+            )}
                 <DropdownMenuSub>
                   <DropdownMenuSubTrigger className="flex items-center gap-2 cursor-pointer">
                     <Building2 className="h-4 w-4" />
@@ -259,6 +422,41 @@ export function SidebarUserMenu({ onNavigate }: SidebarUserMenuProps) {
             )}
 
             <DropdownMenuSeparator />
+
+            {activeWorkspace?.id && (
+              <>
+                <DropdownMenuSub>
+                  <DropdownMenuSubTrigger className="cursor-pointer">
+                    <CircleDot className="mr-2 h-4 w-4" />
+                    <span className="flex-1">Availability</span>
+                    <span className="ml-2 text-xs capitalize text-muted-foreground">{availability}</span>
+                  </DropdownMenuSubTrigger>
+                  <DropdownMenuSubContent>
+                    {(["online", "away", "offline"] as const).map((status) => (
+                      <DropdownMenuItem
+                        key={status}
+                        onClick={() => void handleAvailabilityChange(status)}
+                        className="cursor-pointer capitalize"
+                        disabled={updatingPresence}
+                      >
+                        <span
+                          className={`mr-2 h-2 w-2 rounded-full ${
+                            status === "online"
+                              ? "bg-emerald-500"
+                              : status === "away"
+                                ? "bg-amber-500"
+                                : "bg-slate-400"
+                          }`}
+                        />
+                        {status}
+                        {availability === status && <Check className="ml-auto h-4 w-4" />}
+                      </DropdownMenuItem>
+                    ))}
+                  </DropdownMenuSubContent>
+                </DropdownMenuSub>
+                <DropdownMenuSeparator />
+              </>
+            )}
 
             <DropdownMenuItem
               onSelect={() => void handleSignOut()}

@@ -38,6 +38,8 @@ import {
   fetchContactDetail,
   updateContactConsent,
 } from "@/lib/contacts-api";
+import { useWorkspace } from "@/contexts/WorkspaceContext";
+import { fetchCustomFields, type CustomFieldDefinitionSummary } from "@/lib/enterprise-api";
 
 interface ContactDetailsSheetProps {
   contactId: string | null;
@@ -59,11 +61,20 @@ export function ContactDetailsSheet({
   onUpdated,
 }: ContactDetailsSheetProps) {
   const { toast } = useToast();
+  const { activeWorkspaceId } = useWorkspace();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [contact, setContact] = useState<ContactRecord | null>(null);
   const [messages, setMessages] = useState<ContactMessageRecord[]>([]);
+  const [customFieldDefs, setCustomFieldDefs] = useState<CustomFieldDefinitionSummary[]>([]);
   const [savingConsent, setSavingConsent] = useState(false);
+
+  useEffect(() => {
+    if (!open || !activeWorkspaceId) return;
+    fetchCustomFields(activeWorkspaceId)
+      .then((defs) => setCustomFieldDefs(defs))
+      .catch(() => {});
+  }, [open, activeWorkspaceId]);
 
   useEffect(() => {
     if (!open || !contactId) return;
@@ -279,12 +290,15 @@ export function ContactDetailsSheet({
                   Custom Fields
                 </p>
                 <div className="rounded-lg border divide-y text-sm">
-                  {customEntries.map(([k, v]) => (
-                    <div key={k} className="flex items-center justify-between px-3 py-2">
-                      <span className="text-muted-foreground">{k}</span>
-                      <span className="font-medium">{String(v)}</span>
-                    </div>
-                  ))}
+                  {customEntries.map(([k, v]) => {
+                    const def = customFieldDefs.find((d) => d.key === k);
+                    return (
+                      <div key={k} className="flex items-center justify-between px-3 py-2">
+                        <span className="text-muted-foreground">{def?.label || k}</span>
+                        <span className="font-medium">{String(v)}</span>
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
             )}

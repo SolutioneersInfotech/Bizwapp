@@ -30,6 +30,7 @@ import {
   YAxis,
 } from "recharts";
 import { useWorkspace } from "@/contexts/WorkspaceContext";
+import { fetchRoutingPerformance, type RoutingPerformanceResponse } from "@/lib/enterprise-api";
 import { useToast } from "@/hooks/use-toast";
 import { DateRangePicker } from "@/components/date-range-picker";
 import { Button } from "@/components/ui/button";
@@ -73,6 +74,7 @@ export default function ReportsPage() {
   );
 
   const [report, setReport] = useState<WorkspaceAnalyticsReport | null>(null);
+  const [routingPerf, setRoutingPerf] = useState<RoutingPerformanceResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [exporting, setExporting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -101,8 +103,15 @@ export default function ReportsPage() {
     setLoading(true);
     setError(null);
     try {
-      const data = await fetchWorkspaceAnalytics(queryParams);
+      const [data, perf] = await Promise.all([
+        fetchWorkspaceAnalytics(queryParams),
+        fetchRoutingPerformance(activeWorkspace.id, {
+          from: queryParams.startDate,
+          to: queryParams.endDate,
+        }).catch(() => null),
+      ]);
       setReport(data);
+      setRoutingPerf(perf);
     } catch (err: any) {
       setError(err?.message || "Failed to load workspace analytics.");
     } finally {
@@ -401,6 +410,59 @@ export default function ReportsPage() {
                   )}
                 </CardContent>
               </Card>
+
+              {routingPerf && (
+                <Card>
+                  <CardHeader>
+                    <CardTitle className="text-base">SLA Compliance &amp; Agent Availability</CardTitle>
+                    <CardDescription>
+                      Live routing workload, response times, and SLA compliance rate (
+                      {routingPerf.summary.slaComplianceRate !== null
+                        ? `${routingPerf.summary.slaComplianceRate}% compliant`
+                        : "No SLA data yet"}
+                      , {routingPerf.summary.slaBreachedCount ?? 0} breaches).
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent>
+                    {routingPerf.agents.length === 0 ? (
+                      <p className="py-6 text-center text-sm text-muted-foreground">
+                        No routing performance records in this date range.
+                      </p>
+                    ) : (
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-left text-sm">
+                          <thead>
+                            <tr className="border-b border-border text-xs text-muted-foreground">
+                              <th className="py-2 pr-4">Agent</th>
+                              <th className="py-2 pr-4">Availability</th>
+                              <th className="py-2 pr-4">Active / Cap</th>
+                              <th className="py-2 pr-4">Avg First Response</th>
+                              <th className="py-2">SLA Breaches</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-border/60">
+                            {routingPerf.agents.map((ag) => (
+                              <tr key={ag.userId}>
+                                <td className="py-2.5 pr-4 font-medium">{ag.name}</td>
+                                <td className="py-2.5 pr-4 capitalize">{ag.availability}</td>
+                                <td className="py-2.5 pr-4">
+                                  {ag.activeChats} / {ag.maxConcurrentChats}
+                                </td>
+                                <td className="py-2.5 pr-4">
+                                  {ag.avgFirstResponseMinutes !== null
+                                    ? `${ag.avgFirstResponseMinutes} min`
+                                    : "—"}
+                                </td>
+                                <td className="py-2.5">{ag.slaBreachedCount}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </CardContent>
+                </Card>
+              )}
             </TabsContent>
 
             <TabsContent value="team" className="space-y-4">
@@ -446,6 +508,59 @@ export default function ReportsPage() {
                   )}
                 </CardContent>
               </Card>
+
+              {routingPerf && (
+                <Card>
+                  <CardHeader>
+                    <CardTitle className="text-base">SLA Compliance &amp; Agent Availability</CardTitle>
+                    <CardDescription>
+                      Live routing workload, response times, and SLA compliance rate (
+                      {routingPerf.summary.slaComplianceRate !== null
+                        ? `${routingPerf.summary.slaComplianceRate}% compliant`
+                        : "No SLA data yet"}
+                      , {routingPerf.summary.slaBreachedCount ?? 0} breaches).
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent>
+                    {routingPerf.agents.length === 0 ? (
+                      <p className="py-6 text-center text-sm text-muted-foreground">
+                        No routing performance records in this date range.
+                      </p>
+                    ) : (
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-left text-sm">
+                          <thead>
+                            <tr className="border-b border-border text-xs text-muted-foreground">
+                              <th className="py-2 pr-4">Agent</th>
+                              <th className="py-2 pr-4">Availability</th>
+                              <th className="py-2 pr-4">Active / Cap</th>
+                              <th className="py-2 pr-4">Avg First Response</th>
+                              <th className="py-2">SLA Breaches</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-border/60">
+                            {routingPerf.agents.map((ag) => (
+                              <tr key={ag.userId}>
+                                <td className="py-2.5 pr-4 font-medium">{ag.name}</td>
+                                <td className="py-2.5 pr-4 capitalize">{ag.availability}</td>
+                                <td className="py-2.5 pr-4">
+                                  {ag.activeChats} / {ag.maxConcurrentChats}
+                                </td>
+                                <td className="py-2.5 pr-4">
+                                  {ag.avgFirstResponseMinutes !== null
+                                    ? `${ag.avgFirstResponseMinutes} min`
+                                    : "—"}
+                                </td>
+                                <td className="py-2.5">{ag.slaBreachedCount}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </CardContent>
+                </Card>
+              )}
             </TabsContent>
 
             <TabsContent value="contacts" className="grid gap-4 lg:grid-cols-2">
@@ -509,6 +624,59 @@ export default function ReportsPage() {
                   )}
                 </CardContent>
               </Card>
+
+              {routingPerf && (
+                <Card>
+                  <CardHeader>
+                    <CardTitle className="text-base">SLA Compliance &amp; Agent Availability</CardTitle>
+                    <CardDescription>
+                      Live routing workload, response times, and SLA compliance rate (
+                      {routingPerf.summary.slaComplianceRate !== null
+                        ? `${routingPerf.summary.slaComplianceRate}% compliant`
+                        : "No SLA data yet"}
+                      , {routingPerf.summary.slaBreachedCount ?? 0} breaches).
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent>
+                    {routingPerf.agents.length === 0 ? (
+                      <p className="py-6 text-center text-sm text-muted-foreground">
+                        No routing performance records in this date range.
+                      </p>
+                    ) : (
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-left text-sm">
+                          <thead>
+                            <tr className="border-b border-border text-xs text-muted-foreground">
+                              <th className="py-2 pr-4">Agent</th>
+                              <th className="py-2 pr-4">Availability</th>
+                              <th className="py-2 pr-4">Active / Cap</th>
+                              <th className="py-2 pr-4">Avg First Response</th>
+                              <th className="py-2">SLA Breaches</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-border/60">
+                            {routingPerf.agents.map((ag) => (
+                              <tr key={ag.userId}>
+                                <td className="py-2.5 pr-4 font-medium">{ag.name}</td>
+                                <td className="py-2.5 pr-4 capitalize">{ag.availability}</td>
+                                <td className="py-2.5 pr-4">
+                                  {ag.activeChats} / {ag.maxConcurrentChats}
+                                </td>
+                                <td className="py-2.5 pr-4">
+                                  {ag.avgFirstResponseMinutes !== null
+                                    ? `${ag.avgFirstResponseMinutes} min`
+                                    : "—"}
+                                </td>
+                                <td className="py-2.5">{ag.slaBreachedCount}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </CardContent>
+                </Card>
+              )}
             </TabsContent>
 
             <TabsContent value="templates" className="space-y-4">
@@ -556,6 +724,59 @@ export default function ReportsPage() {
                   )}
                 </CardContent>
               </Card>
+
+              {routingPerf && (
+                <Card>
+                  <CardHeader>
+                    <CardTitle className="text-base">SLA Compliance &amp; Agent Availability</CardTitle>
+                    <CardDescription>
+                      Live routing workload, response times, and SLA compliance rate (
+                      {routingPerf.summary.slaComplianceRate !== null
+                        ? `${routingPerf.summary.slaComplianceRate}% compliant`
+                        : "No SLA data yet"}
+                      , {routingPerf.summary.slaBreachedCount ?? 0} breaches).
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent>
+                    {routingPerf.agents.length === 0 ? (
+                      <p className="py-6 text-center text-sm text-muted-foreground">
+                        No routing performance records in this date range.
+                      </p>
+                    ) : (
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-left text-sm">
+                          <thead>
+                            <tr className="border-b border-border text-xs text-muted-foreground">
+                              <th className="py-2 pr-4">Agent</th>
+                              <th className="py-2 pr-4">Availability</th>
+                              <th className="py-2 pr-4">Active / Cap</th>
+                              <th className="py-2 pr-4">Avg First Response</th>
+                              <th className="py-2">SLA Breaches</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-border/60">
+                            {routingPerf.agents.map((ag) => (
+                              <tr key={ag.userId}>
+                                <td className="py-2.5 pr-4 font-medium">{ag.name}</td>
+                                <td className="py-2.5 pr-4 capitalize">{ag.availability}</td>
+                                <td className="py-2.5 pr-4">
+                                  {ag.activeChats} / {ag.maxConcurrentChats}
+                                </td>
+                                <td className="py-2.5 pr-4">
+                                  {ag.avgFirstResponseMinutes !== null
+                                    ? `${ag.avgFirstResponseMinutes} min`
+                                    : "—"}
+                                </td>
+                                <td className="py-2.5">{ag.slaBreachedCount}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </CardContent>
+                </Card>
+              )}
             </TabsContent>
           </Tabs>
         </>

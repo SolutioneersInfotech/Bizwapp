@@ -13,6 +13,7 @@ import {
   Info,
   Loader2,
   MessageSquare,
+  MessageSquareQuote,
   PanelRight,
   Plus,
   RefreshCw,
@@ -53,6 +54,7 @@ import EmojiPicker from "@/components/ui/emoji-picker";
 import { CustomerDetailsPane } from "@/components/inbox/CustomerDetailsPane";
 import { useAuth } from "@/contexts/AuthContext";
 import { useWorkspace } from "@/contexts/WorkspaceContext";
+import { fetchSavedReplies, type SavedReplySummary } from "@/lib/enterprise-api";
 import { useWhatsAppTemplates } from "@/hooks/api/getTemplate";
 import useSendWhatsAppMessage from "@/hooks/api/useSendWhatsAppMessage ";
 import { apiFetch } from "@/lib/api";
@@ -126,8 +128,26 @@ function ConversationsInner() {
   const [composerText, setComposerText] = useState("");
   const [replyTo, setReplyTo] = useState<InboxMessage | null>(null);
   const [showEmoji, setShowEmoji] = useState(false);
+  const [showSavedReplies, setShowSavedReplies] = useState(false);
+  const [savedReplies, setSavedReplies] = useState<SavedReplySummary[]>([]);
   const [templateDialogOpen, setTemplateDialogOpen] = useState(false);
   const [retryingId, setRetryingId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!activeWorkspaceId) {
+      setSavedReplies([]);
+      return;
+    }
+    let cancelled = false;
+    fetchSavedReplies(activeWorkspaceId)
+      .then((list) => {
+        if (!cancelled) setSavedReplies(list);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [activeWorkspaceId, workspaceEpoch]);
 
   // New chat modal
   const [newChatOpen, setNewChatOpen] = useState(false);
@@ -603,6 +623,11 @@ function ConversationsInner() {
                           <Users className="mr-0.5 h-2.5 w-2.5" /> Assigned
                         </Badge>
                       )}
+                      {(t as unknown as { slaBreached?: boolean }).slaBreached && (
+                        <Badge variant="destructive" className="text-[10px] h-4 px-1.5">
+                          SLA Breached
+                        </Badge>
+                      )}
                       {t.unreadCount > 0 && (
                         <Badge className="ml-auto bg-[#00875A] text-[10px] h-4 px-1.5">
                           {t.unreadCount}
@@ -886,6 +911,51 @@ function ConversationsInner() {
                   >
                     <FileText className="h-4 w-4" />
                   </Button>
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant="ghost"
+                    aria-label="Insert saved reply"
+                    disabled={isOptedOut || !isWindowOpen}
+                    onClick={() => setShowSavedReplies((v) => !v)}
+                  >
+                    <MessageSquareQuote className="h-4 w-4" />
+                  </Button>
+                  {showSavedReplies && (
+                    <div className="absolute bottom-14 left-12 z-30 w-72 rounded-xl border border-border bg-popover p-2 shadow-lg">
+                      <div className="mb-1.5 flex items-center justify-between px-1.5 text-xs font-semibold text-muted-foreground">
+                        <span>Saved replies</span>
+                        <button type="button" onClick={() => setShowSavedReplies(false)}>
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                      {savedReplies.length === 0 ? (
+                        <p className="px-2 py-3 text-xs text-muted-foreground">
+                          No saved replies yet. Create them in Workspace Settings.
+                        </p>
+                      ) : (
+                        <div className="max-h-52 space-y-1 overflow-y-auto">
+                          {savedReplies.map((sr) => (
+                            <button
+                              key={sr._id}
+                              type="button"
+                              onClick={() => {
+                                setComposerText((prev) => (prev ? `${prev} ${sr.body}` : sr.body));
+                                setShowSavedReplies(false);
+                              }}
+                              className="w-full rounded-lg px-2 py-1.5 text-left hover:bg-muted"
+                            >
+                              <div className="flex items-center justify-between gap-2 text-xs font-medium">
+                                <span className="truncate">{sr.title}</span>
+                                <code className="text-[10px] text-muted-foreground">/{sr.shortcut}</code>
+                              </div>
+                              <p className="truncate text-[11px] text-muted-foreground">{sr.body}</p>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
                   <Input
                     value={composerText}
                     onChange={(e) => setComposerText(e.target.value)}

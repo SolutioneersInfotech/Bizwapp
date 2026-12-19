@@ -23,7 +23,7 @@ test("B05-F Settings, Workspace, Global States & Meta Legal Readiness", () => {
   assert.ok(!settingsPage.includes("setTimeout"));
 
   // Workspace settings supports business details & ownership transfer
-  assert.ok(wsSettingsPage.includes("Business Details &amp; Timezone"));
+  assert.ok(wsSettingsPage.includes("businessName") && wsSettingsPage.includes("timezone"));
   assert.ok(wsSettingsPage.includes("transfer-ownership"));
 
   // Global loading, error, and 404 pages exist

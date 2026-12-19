@@ -19,6 +19,7 @@ import {
   type WhatsAppAccountSummary,
   fetchWhatsAppAccounts,
 } from "@/lib/whatsapp-accounts";
+import { fetchWorkspacePermissions } from "@/lib/enterprise-api";
 
 interface WorkspaceContextType {
   workspaces: WorkspaceSummary[];
@@ -40,6 +41,9 @@ interface WorkspaceContextType {
   canWrite: boolean;
   canAdmin: boolean;
   canOwner: boolean;
+  effectivePermissions: string[];
+  permissionsLoaded: boolean;
+  hasPermission: (permission: string) => boolean;
   refreshWorkspaces: () => Promise<void>;
   switchWorkspace: (workspaceId: string) => Promise<void>;
   createWorkspace: (name: string) => Promise<WorkspaceSummary>;
@@ -64,6 +68,8 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   const [workspaceEpoch, setWorkspaceEpoch] = useState(0);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [effectivePermissions, setEffectivePermissions] = useState<string[]>([]);
+  const [permissionsLoaded, setPermissionsLoaded] = useState(false);
 
   const resetClientCaches = useCallback(() => {
     clearWorkspaceClientCaches();
@@ -71,6 +77,8 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     setWhatsappAccountsLoaded(false);
     setWhatsappAccountsError(null);
     setSelectedPhoneNumberId(null);
+    setEffectivePermissions([]);
+    setPermissionsLoaded(false);
     void queryClient.cancelQueries();
     queryClient.clear();
     setWorkspaceEpoch((e) => e + 1);
@@ -132,6 +140,15 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       setActiveWorkspaceIdState(nextId);
       if (nextId) {
         void refreshWhatsAppAccounts();
+        void fetchWorkspacePermissions(nextId)
+          .then((permRes) => {
+            setEffectivePermissions(Array.isArray(permRes?.effectivePermissions) ? permRes.effectivePermissions : []);
+            setPermissionsLoaded(true);
+          })
+          .catch(() => {
+            setEffectivePermissions([]);
+            setPermissionsLoaded(false);
+          });
       }
     } catch (err: any) {
       setError(err?.message || "Failed to load workspaces");
@@ -199,6 +216,21 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
 
   const activeRole = activeWorkspace?.role || null;
 
+  const hasPermission = useCallback(
+    (permission: string) => {
+      if (activeRole === "owner") return true;
+      if (permissionsLoaded) {
+        return effectivePermissions.includes("*") || effectivePermissions.includes(permission);
+      }
+      // Conservative fallback while permissions are loading
+      if (activeRole === "admin") {
+        return permission !== "workspace:delete" && permission !== "workspace:transfer";
+      }
+      return false;
+    },
+    [activeRole, effectivePermissions, permissionsLoaded],
+  );
+
   return (
     <WorkspaceContext.Provider
       value={{
@@ -221,6 +253,9 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         canWrite: canWriteWorkspace(activeRole),
         canAdmin: canAdminWorkspace(activeRole),
         canOwner: canOwnerWorkspace(activeRole),
+        effectivePermissions,
+        permissionsLoaded,
+        hasPermission,
         refreshWorkspaces,
         switchWorkspace,
         createWorkspace,
