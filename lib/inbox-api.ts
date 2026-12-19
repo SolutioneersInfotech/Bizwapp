@@ -13,6 +13,14 @@ export interface InboxThreadSummary {
   unread: boolean;
   status: "open" | "resolved";
   assignedTo: string | null;
+  assignedTeamId?: string | null;
+  slaBreached?: boolean;
+  sla?: {
+    firstResponseDueAt?: string | null;
+    resolutionDueAt?: string | null;
+    firstResponseBreached?: boolean;
+    resolutionBreached?: boolean;
+  } | null;
   notesCount: number;
   contact: {
     _id: string;
@@ -59,6 +67,7 @@ export interface WorkspaceMemberItem {
 export async function fetchInboxThreads(filters: {
   status?: string;
   assignment?: string;
+  teamId?: string;
   unreadOnly?: boolean;
   search?: string;
 }): Promise<{ success: boolean; threads: InboxThreadSummary[] }> {
@@ -66,6 +75,9 @@ export async function fetchInboxThreads(filters: {
   if (filters.status && filters.status !== "all") params.set("status", filters.status);
   if (filters.assignment && filters.assignment !== "all") {
     params.set("assignment", filters.assignment);
+  }
+  if (filters.teamId && filters.teamId !== "all") {
+    params.set("teamId", filters.teamId);
   }
   if (filters.unreadOnly) params.set("unreadOnly", "true");
   if (filters.search?.trim()) params.set("search", filters.search.trim());
@@ -82,6 +94,8 @@ export async function fetchInboxThreadDetail(
     phoneNumber: string;
     status: "open" | "resolved";
     assignedTo: string | null;
+    assignedTeamId?: string | null;
+    sla?: InboxThreadSummary["sla"];
     internalNotes: InboxNote[];
   };
   contact: InboxThreadSummary["contact"] & { notes?: string; phone?: string } | null;

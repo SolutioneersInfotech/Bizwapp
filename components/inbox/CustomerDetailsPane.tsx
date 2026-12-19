@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import {
   CheckCircle2,
+  Clock,
   Loader2,
   Lock,
   Mail,
@@ -34,14 +35,17 @@ import {
   addThreadNote,
   updateInboxThread,
 } from "@/lib/inbox-api";
+import type { AgentPresenceSummary } from "@/lib/enterprise-api";
 
 interface CustomerDetailsPaneProps {
   phoneNumber: string;
   contact: (InboxThreadSummary["contact"] & { notes?: string; phone?: string }) | null;
   threadStatus: "open" | "resolved";
   assignedTo: string | null;
+  sla?: InboxThreadSummary["sla"];
   internalNotes: InboxNote[];
   members: WorkspaceMemberItem[];
+  presence?: AgentPresenceSummary[];
   canWrite: boolean;
   onThreadUpdated: () => void;
 }
@@ -51,8 +55,10 @@ export function CustomerDetailsPane({
   contact,
   threadStatus,
   assignedTo,
+  sla,
   internalNotes,
   members,
+  presence = [],
   canWrite,
   onThreadUpdated,
 }: CustomerDetailsPaneProps) {
@@ -216,15 +222,56 @@ export function CustomerDetailsPane({
               {members.map((m) => {
                 const label =
                   [m.firstName, m.lastName].filter(Boolean).join(" ").trim() || m.email;
+                const p = presence.find((item) => String(item.userId) === String(m.userId));
+                const statusTag = p
+                  ? `${p.availability} · ${p.activeChatCount}/${p.maxConcurrentChats}`
+                  : m.role;
                 return (
                   <SelectItem key={m.userId} value={m.userId}>
-                    {label} ({m.role})
+                    {label} ({statusTag})
                   </SelectItem>
                 );
               })}
             </SelectContent>
           </Select>
         </div>
+
+        {(sla?.firstResponseDueAt || sla?.resolutionDueAt) && (
+          <div className="rounded-lg border border-border bg-muted/30 p-2.5 space-y-1 text-xs">
+            <div className="flex items-center justify-between">
+              <span className="font-medium flex items-center gap-1 text-muted-foreground">
+                <Clock className="h-3 w-3" /> SLA Targets
+              </span>
+              {(sla.firstResponseBreached || sla.resolutionBreached) && (
+                <Badge variant="destructive" className="text-[10px] h-4 px-1.5">
+                  Breached
+                </Badge>
+              )}
+            </div>
+            {sla.firstResponseDueAt && (
+              <p className="text-[11px] text-muted-foreground">
+                First response:{" "}
+                {sla.firstResponseBreached
+                  ? "Breached"
+                  : new Date(sla.firstResponseDueAt).toLocaleTimeString([], {
+                      hour: "2-digit",
+                      minute: "2-digit",
+                    })}
+              </p>
+            )}
+            {sla.resolutionDueAt && (
+              <p className="text-[11px] text-muted-foreground">
+                Resolution:{" "}
+                {sla.resolutionBreached
+                  ? "Breached"
+                  : new Date(sla.resolutionDueAt).toLocaleTimeString([], {
+                      hour: "2-digit",
+                      minute: "2-digit",
+                    })}
+              </p>
+            )}
+          </div>
+        )}
       </div>
 
       <Separator />

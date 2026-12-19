@@ -54,7 +54,14 @@ import EmojiPicker from "@/components/ui/emoji-picker";
 import { CustomerDetailsPane } from "@/components/inbox/CustomerDetailsPane";
 import { useAuth } from "@/contexts/AuthContext";
 import { useWorkspace } from "@/contexts/WorkspaceContext";
-import { fetchSavedReplies, type SavedReplySummary } from "@/lib/enterprise-api";
+import {
+  fetchSavedReplies,
+  fetchWorkspacePresence,
+  fetchWorkspaceTeams,
+  type AgentPresenceSummary,
+  type SavedReplySummary,
+  type TeamSummary,
+} from "@/lib/enterprise-api";
 import { useWhatsAppTemplates } from "@/hooks/api/getTemplate";
 import useSendWhatsAppMessage from "@/hooks/api/useSendWhatsAppMessage ";
 import { apiFetch } from "@/lib/api";
@@ -100,6 +107,9 @@ function ConversationsInner() {
   const [threadsError, setThreadsError] = useState<string | null>(null);
   const [statusTab, setStatusTab] = useState("all");
   const [assignmentFilter, setAssignmentFilter] = useState("all");
+  const [teamFilter, setTeamFilter] = useState("all");
+  const [teams, setTeams] = useState<TeamSummary[]>([]);
+  const [agentPresence, setAgentPresence] = useState<AgentPresenceSummary[]>([]);
   const [searchInput, setSearchInput] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
   const [members, setMembers] = useState<WorkspaceMemberItem[]>([]);
@@ -121,8 +131,9 @@ function ConversationsInner() {
   const [threadMeta, setThreadMeta] = useState<{
     status: "open" | "resolved";
     assignedTo: string | null;
+    sla?: InboxThreadSummary["sla"];
     internalNotes: InboxNote[];
-  }>({ status: "open", assignedTo: null, internalNotes: [] });
+  }>({ status: "open", assignedTo: null, sla: null, internalNotes: [] });
 
   // Composer state
   const [composerText, setComposerText] = useState("");
@@ -136,14 +147,21 @@ function ConversationsInner() {
   useEffect(() => {
     if (!activeWorkspaceId) {
       setSavedReplies([]);
+      setTeams([]);
+      setAgentPresence([]);
       return;
     }
     let cancelled = false;
-    fetchSavedReplies(activeWorkspaceId)
-      .then((list) => {
-        if (!cancelled) setSavedReplies(list);
-      })
-      .catch(() => {});
+    Promise.all([
+      fetchSavedReplies(activeWorkspaceId).catch(() => []),
+      fetchWorkspaceTeams(activeWorkspaceId).catch(() => []),
+      fetchWorkspacePresence(activeWorkspaceId).catch(() => []),
+    ]).then(([replies, teamList, presenceList]) => {
+      if (cancelled) return;
+      setSavedReplies(replies);
+      setTeams(teamList);
+      setAgentPresence(presenceList);
+    });
     return () => {
       cancelled = true;
     };
@@ -190,6 +208,7 @@ function ConversationsInner() {
       const res = await fetchInboxThreads({
         status: statusTab,
         assignment: assignmentFilter === "unread" ? "all" : assignmentFilter,
+        teamId: teamFilter,
         unreadOnly: assignmentFilter === "unread",
         search: searchQuery,
       });
@@ -199,7 +218,7 @@ function ConversationsInner() {
     } finally {
       setThreadsLoading(false);
     }
-  }, [userId, statusTab, assignmentFilter, searchQuery]);
+  }, [userId, statusTab, assignmentFilter, teamFilter, searchQuery]);
 
   const loadThreadDetail = useCallback(
     async (phone: string, pageNum = 1, appendOlder = false) => {
@@ -212,6 +231,7 @@ function ConversationsInner() {
         setThreadMeta({
           status: res.thread?.status || "open",
           assignedTo: res.thread?.assignedTo ? String(res.thread.assignedTo) : null,
+          sla: res.thread?.sla || null,
           internalNotes: Array.isArray(res.thread?.internalNotes)
             ? res.thread.internalNotes
             : [],
@@ -555,6 +575,21 @@ function ConversationsInner() {
               </SelectContent>
             </Select>
           </div>
+          {teams.length > 0 && (
+            <Select value={teamFilter} onValueChange={setTeamFilter}>
+              <SelectTrigger className="h-8 w-full text-xs">
+                <SelectValue placeholder="All teams" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All team queues</SelectItem>
+                {teams.map((t) => (
+                  <SelectItem key={t._id} value={t._id}>
+                    {t.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
         </div>
 
         <div className="flex-1 overflow-y-auto p-2 space-y-1">
@@ -1012,8 +1047,10 @@ function ConversationsInner() {
               contact={activeContact}
               threadStatus={threadMeta.status}
               assignedTo={threadMeta.assignedTo}
+              sla={threadMeta.sla}
               internalNotes={threadMeta.internalNotes}
               members={members}
+              presence={agentPresence}
               canWrite={canWrite}
               onThreadUpdated={() => {
                 void loadThreadDetail(selectedPhone, 1, false);
@@ -1032,8 +1069,10 @@ function ConversationsInner() {
                 contact={activeContact}
                 threadStatus={threadMeta.status}
                 assignedTo={threadMeta.assignedTo}
+                sla={threadMeta.sla}
                 internalNotes={threadMeta.internalNotes}
                 members={members}
+                presence={agentPresence}
                 canWrite={canWrite}
                 onThreadUpdated={() => {
                   void loadThreadDetail(selectedPhone, 1, false);

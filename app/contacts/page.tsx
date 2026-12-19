@@ -89,6 +89,7 @@ import {
   updateContactById,
 } from "@/lib/contacts-api";
 import { PageContainer, PageHeader } from "@/components/layout/PagePrimitives";
+import { fetchCustomFields, type CustomFieldDefinitionSummary } from "@/lib/enterprise-api";
 
 export default function ContactsPage() {
   const { user } = useAuth();
@@ -134,7 +135,19 @@ export default function ContactsPage() {
   const [formStatus, setFormStatus] = useState<ContactStatus>("Active");
   const [formConsent, setFormConsent] = useState<ConsentStatus>("unknown");
   const [formNotes, setFormNotes] = useState("");
+  const [formCustomFields, setFormCustomFields] = useState<Record<string, string>>({});
+  const [customFieldDefs, setCustomFieldDefs] = useState<CustomFieldDefinitionSummary[]>([]);
   const [savingForm, setSavingForm] = useState(false);
+
+  useEffect(() => {
+    if (!activeWorkspaceId) {
+      setCustomFieldDefs([]);
+      return;
+    }
+    fetchCustomFields(activeWorkspaceId)
+      .then((defs) => setCustomFieldDefs(defs))
+      .catch(() => {});
+  }, [activeWorkspaceId, workspaceEpoch]);
 
   // Delete confirmation modal
   const [deleteTargets, setDeleteTargets] = useState<ContactRecord[]>([]);
@@ -218,6 +231,7 @@ export default function ContactsPage() {
     setFormStatus("Active");
     setFormConsent("unknown");
     setFormNotes("");
+    setFormCustomFields({});
     setFormOpen(true);
   };
 
@@ -230,6 +244,13 @@ export default function ContactsPage() {
     setFormStatus(contact.status || "Active");
     setFormConsent(contact.whatsappOptIn?.status || "unknown");
     setFormNotes(contact.notes || "");
+    const cf: Record<string, string> = {};
+    if (contact.customFields) {
+      for (const [k, v] of Object.entries(contact.customFields)) {
+        if (v !== undefined && v !== null) cf[k] = String(v);
+      }
+    }
+    setFormCustomFields(cf);
     setFormOpen(true);
   };
 
@@ -251,6 +272,7 @@ export default function ContactsPage() {
           tags,
           status: formStatus,
           notes: formNotes.trim(),
+          customFields: formCustomFields,
         });
         toast({ title: "Contact updated" });
       } else {
@@ -262,6 +284,7 @@ export default function ContactsPage() {
           status: formStatus,
           optInStatus: formConsent,
           notes: formNotes.trim(),
+          customFields: formCustomFields,
         });
         toast({ title: "Contact created" });
       }
@@ -939,6 +962,67 @@ export default function ContactsPage() {
                 placeholder="Optional customer context..."
               />
             </div>
+            {customFieldDefs.length > 0 && (
+              <div className="space-y-2.5 rounded-lg border border-border p-3">
+                <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                  Custom Fields
+                </p>
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  {customFieldDefs.map((def) => {
+                    const val = formCustomFields[def.key] ?? "";
+                    const setVal = (next: string) =>
+                      setFormCustomFields((prev) => ({ ...prev, [def.key]: next }));
+                    if (def.fieldType === "select") {
+                      return (
+                        <div key={def._id} className="space-y-1">
+                          <Label>{def.label}</Label>
+                          <Select value={val || "__none__"} onValueChange={(v) => setVal(v === "__none__" ? "" : v)}>
+                            <SelectTrigger className="h-8 text-xs">
+                              <SelectValue placeholder="Select..." />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="__none__">—</SelectItem>
+                              {(def.options || []).map((opt) => (
+                                <SelectItem key={opt} value={opt}>
+                                  {opt}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+                      );
+                    }
+                    if (def.fieldType === "boolean") {
+                      return (
+                        <div key={def._id} className="space-y-1">
+                          <Label>{def.label}</Label>
+                          <Select value={val || "__none__"} onValueChange={(v) => setVal(v === "__none__" ? "" : v)}>
+                            <SelectTrigger className="h-8 text-xs">
+                              <SelectValue placeholder="Select..." />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="__none__">—</SelectItem>
+                              <SelectItem value="true">Yes</SelectItem>
+                              <SelectItem value="false">No</SelectItem>
+                            </SelectContent>
+                          </Select>
+                        </div>
+                      );
+                    }
+                    return (
+                      <div key={def._id} className="space-y-1">
+                        <Label>{def.label}</Label>
+                        <Input
+                          type={def.fieldType === "number" ? "number" : def.fieldType === "date" ? "date" : "text"}
+                          value={val}
+                          onChange={(e) => setVal(e.target.value)}
+                        />
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setFormOpen(false)}>
                 Cancel
