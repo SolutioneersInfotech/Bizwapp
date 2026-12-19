@@ -10,6 +10,7 @@ export type SubscriptionStatus =
   | "expired";
 export type BillingProvider = "none" | "razorpay" | "stripe" | "mock";
 export type BillingCycle = "monthly" | "annual";
+export type CheckoutMode = "subscription" | "prepaid";
 
 export interface PlanLimits {
   maxContacts: number;
@@ -165,6 +166,8 @@ export interface BillingInvoice {
   currency: string;
   gstin: string;
   legalName: string;
+  placeOfSupply?: string;
+  originalInvoiceId?: string | null;
   status: "issued" | "paid" | "void" | "refunded";
   issuedAt: string;
   paidAt?: string | null;
@@ -173,7 +176,10 @@ export interface BillingInvoice {
 export interface CheckoutSessionPayload {
   transactionId: string;
   provider: BillingProvider;
-  providerOrderId: string;
+  checkoutMode: CheckoutMode;
+  providerOrderId: string | null;
+  providerSubscriptionId?: string | null;
+  shortUrl?: string | null;
   keyId: string | null;
   currency: string;
   subtotalMinor: number;
@@ -192,6 +198,7 @@ export interface CheckoutSessionPayload {
 export interface VerifyCheckoutPayload {
   transactionId?: string;
   providerOrderId?: string;
+  providerSubscriptionId?: string;
   providerPaymentId: string;
   signature: string;
 }
@@ -240,6 +247,7 @@ export async function createBillingCheckout(
     planVersion?: number;
     billingCycle?: BillingCycle;
     provider?: BillingProvider;
+    checkoutMode?: CheckoutMode;
     idempotencyKey?: string;
   },
 ): Promise<CheckoutSessionPayload> {

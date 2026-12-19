@@ -21,7 +21,10 @@ test("B09-B: frontend billing API contracts and endpoint paths exist", () => {
   for (const symbol of [
     "BillingProfile",
     "BillingInvoice",
+    "CheckoutMode",
     "CheckoutSessionPayload",
+    "providerSubscriptionId",
+    "shortUrl",
     "fetchBillingProfile",
     "updateBillingProfile",
     "fetchBillingInvoices",
