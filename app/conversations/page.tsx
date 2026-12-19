@@ -104,6 +104,9 @@ function ConversationsInner() {
   // Thread list state
   const [threads, setThreads] = useState<InboxThreadSummary[]>([]);
   const [threadsLoading, setThreadsLoading] = useState(true);
+  const [loadingMoreThreads, setLoadingMoreThreads] = useState(false);
+  const [threadPage, setThreadPage] = useState(1);
+  const [threadHasMore, setThreadHasMore] = useState(false);
   const [threadsError, setThreadsError] = useState<string | null>(null);
   const [statusTab, setStatusTab] = useState("all");
   const [assignmentFilter, setAssignmentFilter] = useState("all");
@@ -197,12 +200,16 @@ function ConversationsInner() {
     return () => clearTimeout(t);
   }, [searchInput]);
 
-  const loadThreads = useCallback(async () => {
+  const loadThreads = useCallback(async (pageNum = 1, append = false) => {
     if (!userId) {
       setThreadsLoading(false);
       return;
     }
-    setThreadsLoading(true);
+    if (append) {
+      setLoadingMoreThreads(true);
+    } else {
+      setThreadsLoading(true);
+    }
     setThreadsError(null);
     try {
       const res = await fetchInboxThreads({
@@ -211,12 +218,22 @@ function ConversationsInner() {
         teamId: teamFilter,
         unreadOnly: assignmentFilter === "unread",
         search: searchQuery,
+        page: pageNum,
+        limit: 50,
       });
-      setThreads(Array.isArray(res.threads) ? res.threads : []);
+      const incoming = Array.isArray(res.threads) ? res.threads : [];
+      setThreads((prev) => {
+        if (!append) return incoming;
+        const seen = new Set(prev.map((t) => t.phoneNumber));
+        return [...prev, ...incoming.filter((t) => !seen.has(t.phoneNumber))];
+      });
+      setThreadPage(pageNum);
+      setThreadHasMore(Boolean(res.pagination?.hasMore));
     } catch (err: unknown) {
       setThreadsError(err instanceof Error ? err.message : "Failed to load conversations");
     } finally {
       setThreadsLoading(false);
+      setLoadingMoreThreads(false);
     }
   }, [userId, statusTab, assignmentFilter, teamFilter, searchQuery]);
 
@@ -673,6 +690,26 @@ function ConversationsInner() {
                 </button>
               );
             })
+          )}
+          {!threadsLoading && !threadsError && threadHasMore && (
+            <div className="pt-2 pb-1 flex justify-center">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="w-full text-xs"
+                disabled={loadingMoreThreads}
+                onClick={() => void loadThreads(threadPage + 1, true)}
+              >
+                {loadingMoreThreads ? (
+                  <>
+                    <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> Loading...
+                  </>
+                ) : (
+                  "Load more conversations"
+                )}
+              </Button>
+            </div>
           )}
         </div>
       </aside>

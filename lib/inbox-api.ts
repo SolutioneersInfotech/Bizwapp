@@ -70,7 +70,13 @@ export async function fetchInboxThreads(filters: {
   teamId?: string;
   unreadOnly?: boolean;
   search?: string;
-}): Promise<{ success: boolean; threads: InboxThreadSummary[] }> {
+  page?: number;
+  limit?: number;
+}): Promise<{
+  success: boolean;
+  threads: InboxThreadSummary[];
+  pagination?: { page: number; limit: number; total: number; hasMore: boolean };
+}> {
   const params = new URLSearchParams();
   if (filters.status && filters.status !== "all") params.set("status", filters.status);
   if (filters.assignment && filters.assignment !== "all") {
@@ -81,6 +87,8 @@ export async function fetchInboxThreads(filters: {
   }
   if (filters.unreadOnly) params.set("unreadOnly", "true");
   if (filters.search?.trim()) params.set("search", filters.search.trim());
+  if (filters.page) params.set("page", String(filters.page));
+  if (filters.limit) params.set("limit", String(filters.limit));
   return apiFetch(`/api/auth/inbox/threads?${params.toString()}`);
 }
 
