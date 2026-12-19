@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -40,7 +40,7 @@ import { Badge } from "@/components/ui/badge";
 
 export function WorkflowsOverviewTab() {
   const router = useRouter();
-  const { activeWorkspaceId, canWrite, whatsappAccounts } = useWorkspace();
+  const { activeWorkspaceId, workspaceEpoch, canWrite, whatsappAccounts } = useWorkspace();
   const { toast } = useToast();
 
   const [workflows, setWorkflows] = useState<WorkflowRecord[]>([]);
@@ -50,12 +50,16 @@ export function WorkflowsOverviewTab() {
   const [error, setError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
 
+  const epochRef = useRef(workspaceEpoch);
+  epochRef.current = workspaceEpoch;
+
   const loadAll = useCallback(async () => {
     if (!activeWorkspaceId) {
       setWorkflows([]);
       setLoading(false);
       return;
     }
+    const reqEpoch = workspaceEpoch;
     setLoading(true);
     setError(null);
     try {
@@ -63,14 +67,18 @@ export function WorkflowsOverviewTab() {
         listWorkflows({ search: search.trim() || undefined }),
         listWorkflowBlueprints().catch(() => []),
       ]);
+      if (epochRef.current !== reqEpoch) return;
       setWorkflows(wfRes.data);
       setBlueprints(bpRes);
     } catch (err: any) {
+      if (epochRef.current !== reqEpoch) return;
       setError(err?.message || "Failed to load workflows");
     } finally {
-      setLoading(false);
+      if (epochRef.current === reqEpoch) {
+        setLoading(false);
+      }
     }
-  }, [activeWorkspaceId, search]);
+  }, [activeWorkspaceId, workspaceEpoch, search]);
 
   useEffect(() => {
     void loadAll();

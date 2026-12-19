@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { ArrowLeft, RefreshCw, XCircle } from "lucide-react";
@@ -28,7 +28,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 export default function WorkflowDetailPage() {
   const params = useParams<{ id: string }>();
   const workflowId = params?.id;
-  const { activeWorkspaceId, canWrite } = useWorkspace();
+  const { activeWorkspaceId, workspaceEpoch, canWrite } = useWorkspace();
   const { toast } = useToast();
 
   const [workflow, setWorkflow] = useState<WorkflowRecord | null>(null);
@@ -36,8 +36,12 @@ export default function WorkflowDetailPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  const epochRef = useRef(workspaceEpoch);
+  epochRef.current = workspaceEpoch;
+
   const loadData = useCallback(async () => {
     if (!activeWorkspaceId || !workflowId) return;
+    const reqEpoch = workspaceEpoch;
     setLoading(true);
     setError(null);
     try {
@@ -45,14 +49,18 @@ export default function WorkflowDetailPage() {
         getWorkflow(workflowId),
         listWorkflowExecutions(workflowId, { limit: 25 }),
       ]);
+      if (epochRef.current !== reqEpoch) return;
       setWorkflow(wf);
       setExecutions(ex.data);
     } catch (err: any) {
+      if (epochRef.current !== reqEpoch) return;
       setError(err?.message || "Failed to load workflow");
     } finally {
-      setLoading(false);
+      if (epochRef.current === reqEpoch) {
+        setLoading(false);
+      }
     }
-  }, [activeWorkspaceId, workflowId]);
+  }, [activeWorkspaceId, workspaceEpoch, workflowId]);
 
   useEffect(() => {
     void loadData();
