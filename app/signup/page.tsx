@@ -1,7 +1,7 @@
 "use client";
 
 import type React from "react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { AlertCircle, Eye, EyeOff, Loader2 } from "lucide-react";
@@ -33,6 +33,22 @@ export default function SignupPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [isLoading, setIsLoading] = useState(false);
+  const [selectedPlanIntent, setSelectedPlanIntent] = useState<{ plan?: string; cycle?: string }>({});
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const plan = params.get("plan") || undefined;
+    const cycle = params.get("cycle") || undefined;
+    if (plan) {
+      setSelectedPlanIntent({ plan, cycle });
+      try {
+        sessionStorage.setItem("bw_selected_plan", JSON.stringify({ plan, cycle }));
+      } catch {
+        // ignore
+      }
+    }
+  }, []);
 
   const { mutate } = usePostData<SignupPayload>("/api/auth/signup");
 
@@ -76,7 +92,11 @@ export default function SignupPage() {
         onSuccess: (data) => {
           setSession(data.user, data.token);
           toast({ title: "Workspace created", description: "Welcome to BizWapp." });
-          router.push("/dashboard");
+          router.push(
+            selectedPlanIntent.plan
+              ? `/settings/workspace?section=billing&plan=${encodeURIComponent(selectedPlanIntent.plan)}`
+              : "/dashboard",
+          );
         },
         onError: (err) => {
           setIsLoading(false);
@@ -92,7 +112,11 @@ export default function SignupPage() {
   return (
     <AuthSplitLayout
       title="Create your workspace"
-      subtitle="Get started with BizWapp in under two minutes."
+      subtitle={
+        selectedPlanIntent.plan
+          ? `Starting with ${selectedPlanIntent.plan.toUpperCase()} (${selectedPlanIntent.cycle || "monthly"}) • 14-day Growth trial included.`
+          : "Get started with BizWapp in under two minutes."
+      }
       footer={
         <>
           Already have an account?{" "}

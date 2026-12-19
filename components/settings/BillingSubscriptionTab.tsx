@@ -193,6 +193,17 @@ export function BillingSubscriptionTab() {
       });
       setPendingCheckout(session);
 
+      if (typeof window !== "undefined" && !window.Razorpay && session.provider === "razorpay" && session.keyId) {
+        await new Promise<void>((resolve) => {
+          const script = document.createElement("script");
+          script.src = "https://checkout.razorpay.com/v1/checkout.js";
+          script.async = true;
+          script.onload = () => resolve();
+          script.onerror = () => resolve();
+          document.body.appendChild(script);
+        });
+      }
+
       if (typeof window !== "undefined" && window.Razorpay && session.keyId) {
         setCheckoutState("pending_verification");
         const rzp = new window.Razorpay({
@@ -479,7 +490,7 @@ export function BillingSubscriptionTab() {
             </div>
           </CardHeader>
           <CardContent className="space-y-4">
-            <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-4">
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
               {catalog.plans
                 .filter((p) => p.code !== "free")
                 .map((p) => {
@@ -510,11 +521,11 @@ export function BillingSubscriptionTab() {
                         ) : (
                           <Button
                             size="sm"
-                            className="w-full bg-[#00875A] text-white hover:bg-[#064E3B]"
+                            className="w-full text-xs bg-[#00875A] text-white hover:bg-[#064E3B]"
                             disabled={!canManageBilling || isCurrent || checkoutState === "creating"}
                             onClick={() => handleStartCheckout(p.code)}
                           >
-                            <CreditCard className="mr-1.5 h-3.5 w-3.5" />
+                            <CreditCard className="mr-1.5 h-3.5 w-3.5 shrink-0" />
                             {isCurrent ? "Active plan" : `Select ${p.name}`}
                           </Button>
                         )}

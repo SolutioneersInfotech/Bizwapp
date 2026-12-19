@@ -166,7 +166,10 @@ export default function PricingPage() {
                   cycle === "annual"
                     ? plan.pricing.standardAnnualAmountMinor || 0
                     : plan.pricing.standardMonthlyAmountMinor || 0;
-                const hasStrike = standardMinor > minor && minor > 0;
+                const hasStrike =
+                  Boolean(catalog?.activePromotions?.length) &&
+                  standardMinor > minor &&
+                  minor > 0;
                 const isFree = plan.code === "free";
                 const isEnterprise = plan.isCustom || plan.code === "enterprise";
 
@@ -270,15 +273,16 @@ export default function PricingPage() {
                       ) : (
                         <Button
                           asChild
-                          className={`w-full ${
+                          size="sm"
+                          className={`w-full text-xs ${
                             plan.recommended
                               ? "bg-[#00875A] text-white hover:bg-[#064E3B]"
                               : "bg-[#0F172A] text-white hover:bg-[#1E293B]"
                           }`}
                         >
-                          <Link href="/signup">
-                            {isFree ? "Start free" : "Start 14-day Growth trial"}
-                            <ArrowRight className="ml-1.5 h-4 w-4" />
+                          <Link href={`/signup?plan=${plan.code}&cycle=${cycle}`}>
+                            {isFree ? "Start free" : "Start 14-day trial"}
+                            <ArrowRight className="ml-1 h-3.5 w-3.5 shrink-0" />
                           </Link>
                         </Button>
                       )}

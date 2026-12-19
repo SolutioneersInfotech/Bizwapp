@@ -189,23 +189,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       void refreshWorkspaces();
     };
     window.addEventListener("bw:workspace-access-denied", onDenied);
-    const hasEntitlement = useCallback(
-    (feature: keyof PlanFeatures) => {
-      if (!subscriptionState || !subscriptionState.enforced) return true;
-      if (subscriptionState.inactiveStatus) return false;
-      return subscriptionState.features?.[feature] === true;
-    },
-    [subscriptionState],
-  );
-
-  const refreshSubscription = useCallback(async () => {
-    const id = activeWorkspace?.id || activeWorkspaceIdState;
-    if (!id) return;
-    const subRes = await fetchWorkspaceSubscription(id);
-    setSubscriptionState(subRes);
-  }, [activeWorkspace?.id, activeWorkspaceIdState]);
-
-  return () => window.removeEventListener("bw:workspace-access-denied", onDenied);
+    return () => window.removeEventListener("bw:workspace-access-denied", onDenied);
   }, [refreshWorkspaces, resetClientCaches]);
 
   const switchWorkspace = useCallback(
