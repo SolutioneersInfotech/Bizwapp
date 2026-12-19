@@ -111,7 +111,7 @@ export default function ReportsPage() {
         }).catch(() => null),
       ]);
       setReport(data);
-      setRoutingPerf(perf);
+      setRoutingPerf(perf?.summary && Array.isArray(perf?.agents) ? perf : null);
     } catch (err: any) {
       setError(err?.message || "Failed to load workspace analytics.");
     } finally {
@@ -151,16 +151,16 @@ export default function ReportsPage() {
     }
   };
 
-  const sentDelta = formatPeriodChange(report?.previousPeriod.sentChangePct);
-  const deliveredDelta = formatPeriodChange(report?.previousPeriod.deliveredChangePct);
-  const contactsDelta = formatPeriodChange(report?.previousPeriod.contactsChangePct);
+  const sentDelta = formatPeriodChange(report?.previousPeriod?.sentChangePct);
+  const deliveredDelta = formatPeriodChange(report?.previousPeriod?.deliveredChangePct);
+  const contactsDelta = formatPeriodChange(report?.previousPeriod?.contactsChangePct);
 
   const consentPieData = useMemo(() => {
-    if (!report) return [];
+    if (!report?.contacts) return [];
     return [
-      { name: "Opted In", value: report.contacts.optedIn },
-      { name: "Opted Out", value: report.contacts.optedOut },
-      { name: "Unknown", value: report.contacts.unknownConsent },
+      { name: "Opted In", value: report.contacts.optedIn ?? 0 },
+      { name: "Opted Out", value: report.contacts.optedOut ?? 0 },
+      { name: "Unknown", value: report.contacts.unknownConsent ?? 0 },
     ].filter((d) => d.value > 0);
   }, [report]);
 

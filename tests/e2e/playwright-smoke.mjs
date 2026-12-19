@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import fs from "node:fs";
 import http from "node:http";
+import path from "node:path";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
@@ -39,7 +41,7 @@ const mockCatalog = {
 const apiServer = http.createServer((req, res) => {
   res.setHeader("Access-Control-Allow-Origin", req.headers.origin || "http://localhost:3902");
   res.setHeader("Access-Control-Allow-Credentials", "true");
-  res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, x-workspace-id");
+  res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, x-workspace-id, idempotency-key");
   res.setHeader("Access-Control-Allow-Methods", "GET,POST,PUT,OPTIONS");
   if (req.method === "OPTIONS") {
     res.writeHead(204);
@@ -54,10 +56,14 @@ const apiServer = http.createServer((req, res) => {
   }
   if (url.includes("/api/auth/me")) return res.end(JSON.stringify({ success: true, user: { id: "u1", email: "ci@bizwapp.test", firstName: "CI", lastName: "Owner" } }));
   if (url.endsWith("/workspaces")) return res.end(JSON.stringify({ success: true, workspaces: [{ id: "ws1", _id: "ws1", name: "CI WS", role: "owner", status: "active" }], activeWorkspaceId: "ws1" }));
-  if (url.includes("/permissions")) return res.end(JSON.stringify({ success: true, permissions: ["workspace:manage", "team:read"] }));
+  if (url.includes("/permissions")) return res.end(JSON.stringify({ success: true, permissions: ["workspace:manage", "team:read", "contacts:read", "conversations:read", "campaigns:read", "automation:read", "reports:read"] }));
   if (url.includes("/subscription")) return res.end(JSON.stringify({ success: true, data: { subscription: { _id: "sub1", workspaceId: "ws1", planCode: "growth", planVersion: 1, status: "trialing", trialEndsAt: new Date(Date.now() + 86400000).toISOString(), currentPeriodStart: new Date().toISOString(), currentPeriodEnd: new Date(Date.now() + 86400000).toISOString(), cancelAtPeriodEnd: false, grandfathered: false, enforcementOverride: "inherit", billingProvider: "none" }, plan: mockCatalog.plans[1], limits: mockCatalog.plans[1].limits, features: mockCatalog.plans[1].features, inactiveStatus: false, enforced: false, readOnlyExportAllowed: true, usage: { periodKey: "2026-12", resources: { contacts: 10, teamMembers: 1, messagingAccounts: 1, activeWorkflows: 0 }, metrics: { messages_sent: 0, campaign_dispatches: 0, workflow_runs: 0, api_calls: 0 } } } }));
-  if (url.includes("/billing/invoices")) return res.end(JSON.stringify({ invoices: [] }));
-  return res.end(JSON.stringify({ success: true, data: [] }));
+  if (url.includes("/billing/profile")) return res.end(JSON.stringify({ profile: { workspaceId: "ws1", legalName: "CI Co", billingEmail: "ci@bizwapp.test", gstin: "29ABCDE1234F1Z5", taxExempt: false, address: { line1: "100 MG Road", state: "KA", postalCode: "560001", country: "IN" } } }));
+  if (url.includes("/billing/invoices")) return res.end(JSON.stringify({ invoices: [{ _id: "inv1", workspaceId: "ws1", invoiceNumber: "BZW-202612-0001", type: "invoice", planCode: "growth", planVersion: 1, billingCycle: "monthly", subtotalMinor: 149900, taxMinor: 26982, totalMinor: 176882, currency: "INR", gstin: "29ABCDE1234F1Z5", legalName: "CI Co", status: "paid", issuedAt: new Date().toISOString() }] }));
+  if (url.includes("/billing/checkout") && req.method === "POST") return res.end(JSON.stringify({ checkout: { transactionId: "tx1", provider: "razorpay", checkoutMode: "subscription", providerOrderId: null, providerSubscriptionId: "sub_ci_1", keyId: null, currency: "INR", subtotalMinor: 149900, taxMinor: 26982, totalMinor: 176882, planCode: "growth", planVersion: 1, billingCycle: "monthly", status: "created" } }));
+  if (url.includes("/analytics")) return res.end(JSON.stringify({ success: true, data: {} })); // Sparse analytics test
+  if (url.includes("/whatsapp/accounts")) return res.end(JSON.stringify({ success: true, accounts: [] }));
+  return res.end(JSON.stringify({ success: true, data: [], members: [], invitations: [], teams: [], roles: [], rules: [], policies: [], logs: [], keys: [], fields: [], replies: [] }));
 });
 
 await new Promise((r) => apiServer.listen(5001, "127.0.0.1", r));
@@ -67,22 +73,23 @@ const nextProc = spawn(process.execPath, ["./node_modules/next/dist/bin/next", "
   stdio: "pipe",
 });
 
-await new Promise((resolve) => {
-  nextProc.stdout.on("data", (d) => {
-    if (d.toString().includes("Ready")) resolve();
-  });
-  setTimeout(resolve, 8000);
-});
+// Deterministic readiness poll
+for (let i = 0; i < 30; i += 1) {
+  try {
+    const r = await fetch("http://localhost:3902/pricing");
+    if (r.ok) break;
+  } catch {}
+  await new Promise((r) => setTimeout(r, 500));
+}
 
 const browser = await chromium.launch();
+const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
 try {
-  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
-  const page = await ctx.newPage();
   const runtimeErrors = [];
   const serverErrors = [];
   page.on("pageerror", (err) => runtimeErrors.push(err.message));
   page.on("console", (msg) => {
-    if (msg.type() === "error" && /Minified React error #(321|418)/.test(msg.text())) {
+    if (msg.type() === "error" && /Minified React error #(321|418)|TypeError/.test(msg.text())) {
       runtimeErrors.push(msg.text());
     }
   });
@@ -93,17 +100,30 @@ try {
   await page.goto("http://localhost:3902/", { waitUntil: "networkidle" });
   await page.goto("http://localhost:3902/pricing", { waitUntil: "networkidle" });
   await page.waitForSelector("text=Growth");
+
   await page.goto("http://localhost:3902/login", { waitUntil: "networkidle" });
-  await page.fill('input[type="email"]', "ci@bizwapp.test");
+  await page.fill('input[placeholder="name@company.com"]', "ci@bizwapp.test");
   await page.fill('input[type="password"]', "Password!123");
   await page.click('button[type="submit"]');
   await page.waitForURL("**/dashboard", { timeout: 15000 });
+
+  for (const route of ["/contacts", "/conversations", "/templates", "/campaigns", "/automation", "/reports"]) {
+    await page.goto(`http://localhost:3902${route}`, { waitUntil: "networkidle" });
+  }
+
   await page.goto("http://localhost:3902/settings/workspace?section=billing", { waitUntil: "networkidle" });
   await page.waitForSelector("text=Current Plan: Growth");
+  await page.waitForSelector("text=BZW-202612-0001");
+  await page.click("text=Select Growth");
+  await page.waitForSelector("text=Total Payable:");
 
   assert.deepEqual(runtimeErrors, [], `Runtime/hydration errors: ${runtimeErrors.join("; ")}`);
   assert.deepEqual(serverErrors, [], `HTTP 5xx errors: ${serverErrors.join("; ")}`);
   console.log("CI_PLAYWRIGHT_SMOKE_PASS");
+} catch (err) {
+  fs.mkdirSync("test-results", { recursive: true });
+  await page.screenshot({ path: path.join("test-results", "playwright-failure.png"), fullPage: true }).catch(() => {});
+  throw err;
 } finally {
   await browser.close();
   nextProc.kill();

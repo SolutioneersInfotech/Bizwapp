@@ -34,10 +34,20 @@ jobs:
         run: npm test
 
       - name: Build production bundle
+        env:
+          NEXT_PUBLIC_API_URL: http://localhost:5001
         run: npm run build
 
       - name: Install Playwright Chromium
-        run: npx --yes playwright install chromium --with-deps
+        run: npx playwright install chromium --with-deps
 
-      - name: Run Playwright browser acceptance smoke
-        run: npx --yes -p playwright node tests/e2e/playwright-smoke.mjs
+      - name: Run Playwright browser acceptance
+        run: node tests/e2e/playwright-smoke.mjs
+
+      - name: Upload Playwright failure artifacts
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-failure-artifacts
+          path: test-results/
+          if-no-files-found: ignore
