@@ -1,6 +1,6 @@
 import { apiFetch } from "@/lib/api";
 
-export type PlanCode = "starter" | "growth" | "professional" | "enterprise";
+export type PlanCode = "free" | "starter" | "growth" | "professional" | "enterprise";
 export type SubscriptionStatus =
   | "trialing"
   | "active"
@@ -17,21 +17,29 @@ export interface PlanLimits {
   maxTeamMembers: number;
   maxMessagingAccounts: number;
   maxMonthlyMessages: number;
+  maxActiveWorkflows: number;
 }
 
 export interface PlanFeatures {
   campaigns: boolean;
   automation: boolean;
+  advancedAutomation?: boolean;
+  googleSheets?: boolean;
   apiKeys: boolean;
   advancedRbac: boolean;
   sla: boolean;
   advancedReports: boolean;
+  customFields?: boolean;
+  auditLogs?: boolean;
+  teamRouting?: boolean;
 }
 
 export interface PlanPricing {
   currency: string;
   monthlyAmountMinor: number;
   annualAmountMinor: number;
+  standardMonthlyAmountMinor?: number;
+  standardAnnualAmountMinor?: number;
   taxRateBps: number;
 }
 
@@ -64,6 +72,23 @@ export interface WorkspaceSubscriptionRecord {
   billingProvider: BillingProvider;
   externalCustomerId?: string | null;
   externalSubscriptionId?: string | null;
+  promotion?: {
+    code: string | null;
+    name: string | null;
+    redeemedAt: string | null;
+    protectedUntil: string | null;
+    lockedMonthlyMinor: number | null;
+    lockedAnnualMinor: number | null;
+  };
+  addons?: Array<{
+    addonCode: string;
+    quantity: number;
+    billingType: "recurring_monthly" | "one_time";
+    unitAmountMinor: number;
+    status: "active" | "cancelled";
+    activatedAt: string;
+    cancelledAt?: string | null;
+  }>;
 }
 
 export interface WorkspaceUsageSummary {
@@ -72,6 +97,7 @@ export interface WorkspaceUsageSummary {
     contacts: number;
     teamMembers: number;
     messagingAccounts: number;
+    activeWorkflows?: number;
   };
   metrics: {
     messages_sent: number;
@@ -299,4 +325,131 @@ export async function reconcileBillingSubscription(
     },
   );
   return res.subscription;
+}
+
+export interface PublicPlan {
+  code: PlanCode;
+  version: number;
+  name: string;
+  description: string;
+  limits: PlanLimits;
+  features: PlanFeatures;
+  pricing: PlanPricing;
+  recommended: boolean;
+  isCustom: boolean;
+}
+
+export interface AddonCatalogItem {
+  code: string;
+  name: string;
+  description: string;
+  billingType: "recurring_monthly" | "one_time" | "sales_inquiry";
+  currency: string;
+  unitAmountMinor: number;
+  fromPrice: boolean;
+  purchasable: boolean;
+  entitlementDelta: Partial<PlanLimits>;
+}
+
+export interface ActivePromotion {
+  code: string;
+  name: string;
+  description: string;
+  protectionMonths: number;
+  eligiblePlans: PlanCode[];
+  remainingSlots: number;
+}
+
+export interface PublicCatalog {
+  plans: PublicPlan[];
+  addons: AddonCatalogItem[];
+  activePromotions: ActivePromotion[];
+  messagingPolicy: {
+    noMarkup: boolean;
+    directProviderBilling: boolean;
+    compulsoryWallet: boolean;
+    gstRateBps: number;
+  };
+}
+
+export const INDIAN_STATES_AND_UTS: Array<{ code: string; name: string }> = [
+  { code: "AN", name: "Andaman and Nicobar Islands" },
+  { code: "AP", name: "Andhra Pradesh" },
+  { code: "AR", name: "Arunachal Pradesh" },
+  { code: "AS", name: "Assam" },
+  { code: "BR", name: "Bihar" },
+  { code: "CH", name: "Chandigarh" },
+  { code: "CT", name: "Chhattisgarh" },
+  { code: "DN", name: "Dadra and Nagar Haveli and Daman and Diu" },
+  { code: "DL", name: "Delhi" },
+  { code: "GA", name: "Goa" },
+  { code: "GJ", name: "Gujarat" },
+  { code: "HR", name: "Haryana" },
+  { code: "HP", name: "Himachal Pradesh" },
+  { code: "JK", name: "Jammu and Kashmir" },
+  { code: "JH", name: "Jharkhand" },
+  { code: "KA", name: "Karnataka" },
+  { code: "KL", name: "Kerala" },
+  { code: "LA", name: "Ladakh" },
+  { code: "LD", name: "Lakshadweep" },
+  { code: "MP", name: "Madhya Pradesh" },
+  { code: "MH", name: "Maharashtra" },
+  { code: "MN", name: "Manipur" },
+  { code: "ML", name: "Meghalaya" },
+  { code: "MZ", name: "Mizoram" },
+  { code: "NL", name: "Nagaland" },
+  { code: "OR", name: "Odisha" },
+  { code: "PY", name: "Puducherry" },
+  { code: "PB", name: "Punjab" },
+  { code: "RJ", name: "Rajasthan" },
+  { code: "SK", name: "Sikkim" },
+  { code: "TN", name: "Tamil Nadu" },
+  { code: "TG", name: "Telangana" },
+  { code: "TR", name: "Tripura" },
+  { code: "UP", name: "Uttar Pradesh" },
+  { code: "UT", name: "Uttarakhand" },
+  { code: "WB", name: "West Bengal" },
+];
+
+export async function fetchPublicPricingCatalog(): Promise<PublicCatalog> {
+  const res = await apiFetch<{ data: PublicCatalog }>("/api/auth/public/pricing-catalog");
+  return res.data;
+}
+
+export async function redeemWorkspacePromotion(
+  workspaceId: string,
+  promotionCode: string,
+  planCode?: PlanCode,
+): Promise<{ promotion: WorkspaceSubscriptionRecord["promotion"]; remainingSlots: number }> {
+  const res = await apiFetch<{
+    data: { promotion: WorkspaceSubscriptionRecord["promotion"]; remainingSlots: number };
+  }>(`/api/auth/workspaces/${workspaceId}/subscription/promotions/redeem`, {
+    method: "POST",
+    body: JSON.stringify({ promotionCode, planCode }),
+  });
+  return res.data;
+}
+
+export async function manageWorkspaceAddon(
+  workspaceId: string,
+  payload: { addonCode: string; quantity?: number; action?: "attach" | "cancel" },
+): Promise<EffectiveSubscriptionState> {
+  const res = await apiFetch<{ data: EffectiveSubscriptionState }>(
+    `/api/auth/workspaces/${workspaceId}/subscription/addons`,
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+    },
+  );
+  return res.data;
+}
+
+export async function fetchInvoiceDocument(
+  workspaceId: string,
+  invoiceId: string,
+): Promise<BillingInvoice> {
+  const res = await apiFetch<{ invoice: BillingInvoice }>(
+    `/api/auth/workspaces/${workspaceId}/billing/invoices/${invoiceId}`,
+  );
+  return res.invoice;
 }

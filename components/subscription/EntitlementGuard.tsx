@@ -43,7 +43,7 @@ export function EntitlementGuard({
       </CardHeader>
       <CardContent>
         <Button asChild size="sm" className="bg-[#00875A] text-white hover:bg-[#064E3B]">
-          <Link href="/settings/workspace">View workspace plan &amp; limits</Link>
+          <Link href="/settings/workspace?section=billing">View workspace plan &amp; limits</Link>
         </Button>
       </CardContent>
     </Card>

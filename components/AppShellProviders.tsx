@@ -12,6 +12,7 @@ import { useWorkspace } from "@/contexts/WorkspaceContext";
 
 const NON_CRM_EXACT = new Set([
   "/",
+  "/pricing",
   "/login",
   "/signup",
   "/forgot-password",

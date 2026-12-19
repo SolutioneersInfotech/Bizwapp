@@ -3,6 +3,7 @@ import type { NextRequest } from "next/server";
 
 const EXACT_PUBLIC_PATHS = new Set([
   "/",
+  "/pricing",
   "/login",
   "/signup",
   "/forgot-password",

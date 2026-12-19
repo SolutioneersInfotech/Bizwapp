@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import {
   Clock,
+  CreditCard,
   GitBranch,
   KeyRound,
   ListPlus,
@@ -20,6 +21,7 @@ import { RolesPermissionsTab } from "@/components/settings/RolesPermissionsTab";
 import { RoutingSlaTab } from "@/components/settings/RoutingSlaTab";
 import { AuditKeysTab } from "@/components/settings/AuditKeysTab";
 import { CustomFieldsTab } from "@/components/settings/CustomFieldsTab";
+import { BillingSubscriptionTab } from "@/components/settings/BillingSubscriptionTab";
 import {
   ErrorState,
   LoadingState,
@@ -70,7 +72,8 @@ type SettingsSectionId =
   | "routing"
   | "sla"
   | "audit"
-  | "apikeys";
+  | "apikeys"
+  | "billing";
 
 export default function WorkspaceSettingsPage() {
   const { user } = useAuth();
@@ -86,6 +89,17 @@ export default function WorkspaceSettingsPage() {
   const { toast } = useToast();
 
   const [section, setSection] = useState<SettingsSectionId>("members");
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const requested = new URLSearchParams(window.location.search).get("section");
+    if (
+      requested &&
+      ["general", "messaging", "custom-fields", "members", "roles", "routing", "sla", "audit", "apikeys", "billing"].includes(requested)
+    ) {
+      setSection(requested as SettingsSectionId);
+    }
+  }, []);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
@@ -298,6 +312,7 @@ export default function WorkspaceSettingsPage() {
       items: [
         { id: "audit", label: "Audit logs", icon: ScrollText, visible: canReadAudit },
         { id: "apikeys", label: "API keys", icon: KeyRound, visible: canManageApiKeys },
+        { id: "billing", label: "Billing & subscription", icon: CreditCard, visible: true },
       ],
     },
   ];
@@ -532,6 +547,8 @@ export default function WorkspaceSettingsPage() {
               onRefresh={loadEnterpriseData}
             />
           )}
+
+          {section === "billing" && <BillingSubscriptionTab />}
         </div>
       </div>
     </PageContainer>
