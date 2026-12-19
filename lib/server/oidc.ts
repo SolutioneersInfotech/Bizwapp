@@ -87,21 +87,69 @@ export function sessionCookieOptions(maxAgeSeconds: number) {
   };
 }
 
-let jwks: ReturnType<typeof createRemoteJWKSet> | null = null;
-function getJwks() {
-  if (!jwks) {
-    const { issuer } = oidcConfig();
-    jwks = createRemoteJWKSet(new URL(`${issuer}/.well-known/jwks.json`), {
-      cacheMaxAge: 10 * 60 * 1000,
-      cooldownDuration: 30 * 1000,
-    });
+let cachedDiscovery: { issuer: string; jwksUri: string; expiresAt: number } | null = null;
+let cachedJwks: { uri: string; set: ReturnType<typeof createRemoteJWKSet> } | null = null;
+
+async function resolveJwksUri(issuer: string): Promise<string> {
+  const now = Date.now();
+  if (cachedDiscovery && cachedDiscovery.issuer === issuer && cachedDiscovery.expiresAt > now) {
+    return cachedDiscovery.jwksUri;
   }
-  return jwks;
+
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 5000);
+  try {
+    const res = await fetch(`${issuer}/.well-known/openid-configuration`, {
+      signal: ctrl.signal,
+      cache: "no-store",
+    });
+    if (!res.ok) {
+      throw new Error(`OIDC discovery HTTP ${res.status}`);
+    }
+    const doc = (await res.json()) as { issuer?: string; jwks_uri?: string };
+    if (!doc.issuer || doc.issuer.replace(/\/+$/, "") !== issuer) {
+      throw new Error("OIDC discovery issuer mismatch");
+    }
+    if (!doc.jwks_uri) {
+      throw new Error("OIDC discovery missing jwks_uri");
+    }
+    const parsed = new URL(doc.jwks_uri);
+    const isLocalHttp =
+      parsed.protocol === "http:" &&
+      (parsed.hostname === "127.0.0.1" || parsed.hostname === "localhost");
+    if (parsed.protocol !== "https:" && !isLocalHttp) {
+      throw new Error("OIDC jwks_uri must use HTTPS");
+    }
+    cachedDiscovery = {
+      issuer,
+      jwksUri: parsed.toString(),
+      expiresAt: now + 10 * 60 * 1000,
+    };
+    return parsed.toString();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function getJwks() {
+  const { issuer } = oidcConfig();
+  const jwksUri = await resolveJwksUri(issuer);
+  if (!cachedJwks || cachedJwks.uri !== jwksUri) {
+    cachedJwks = {
+      uri: jwksUri,
+      set: createRemoteJWKSet(new URL(jwksUri), {
+        cacheMaxAge: 10 * 60 * 1000,
+        cooldownDuration: 30 * 1000,
+      }),
+    };
+  }
+  return cachedJwks.set;
 }
 
 export async function verifyAccessToken(token: string): Promise<JWTPayload> {
   const c = oidcConfig();
-  const { payload, protectedHeader } = await jwtVerify(token, getJwks(), {
+  const jwks = await getJwks();
+  const { payload, protectedHeader } = await jwtVerify(token, jwks, {
     issuer: c.issuer,
     audience: c.audience,
     algorithms: ["RS256"],
@@ -126,7 +174,8 @@ export async function verifyIdToken(token: string, nonce: string): Promise<JWTPa
 
 export async function verifyIdTokenSignature(token: string): Promise<JWTPayload> {
   const c = oidcConfig();
-  const { payload } = await jwtVerify(token, getJwks(), {
+  const jwks = await getJwks();
+  const { payload } = await jwtVerify(token, jwks, {
     issuer: c.issuer,
     audience: c.clientId,
     algorithms: ["RS256"],
