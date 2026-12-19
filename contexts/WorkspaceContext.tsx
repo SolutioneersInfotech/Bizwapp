@@ -64,9 +64,12 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   const queryClient = useQueryClient();
 
   const [workspaces, setWorkspaces] = useState<WorkspaceSummary[]>([]);
-  const [activeWorkspaceIdState, setActiveWorkspaceIdState] = useState<string | null>(() =>
-    getActiveWorkspaceId(),
-  );
+  const [activeWorkspaceIdState, setActiveWorkspaceIdState] = useState<string | null>(null);
+
+  useEffect(() => {
+    const saved = getActiveWorkspaceId();
+    if (saved) setActiveWorkspaceIdState(saved);
+  }, []);
   const [whatsappAccounts, setWhatsappAccounts] = useState<WhatsAppAccountSummary[]>([]);
   const [whatsappAccountsLoaded, setWhatsappAccountsLoaded] = useState(false);
   const [whatsappAccountsLoading, setWhatsappAccountsLoading] = useState(false);

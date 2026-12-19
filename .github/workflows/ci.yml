@@ -35,3 +35,9 @@ jobs:
 
       - name: Build production bundle
         run: npm run build
+
+      - name: Install Playwright Chromium
+        run: npx --yes playwright install chromium --with-deps
+
+      - name: Run Playwright browser acceptance smoke
+        run: npx --yes -p playwright node tests/e2e/playwright-smoke.mjs

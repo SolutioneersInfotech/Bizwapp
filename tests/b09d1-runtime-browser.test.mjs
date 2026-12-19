@@ -14,7 +14,7 @@ test("B09-D1: WorkspaceContext has no hooks inside useEffect, and pricing/billin
   );
 
   // Ensure useEffect in WorkspaceContext does not contain nested useCallback/useState
-  const effectMatch = wsCtx.match(/useEffect\(\(\) => \{[\s\S]*?\}, \[refreshWorkspaces, resetClientCaches\]\);/);
+  const effectMatch = wsCtx.match(/useEffect\(\(\) => \{\s*const onDenied[\s\S]*?\}, \[refreshWorkspaces, resetClientCaches\]\);/);
   assert.ok(effectMatch, "Expected bw:workspace-access-denied useEffect in WorkspaceContext.tsx");
   assert.ok(
     !effectMatch[0].includes("useCallback") && !effectMatch[0].includes("useState"),
