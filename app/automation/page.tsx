@@ -25,6 +25,7 @@ import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
 import { useWorkspace } from "@/contexts/WorkspaceContext";
 import { PageContainer, PageHeader } from "@/components/layout/PagePrimitives";
+import { WorkflowsOverviewTab } from "@/components/workflows/WorkflowsOverviewTab";
 import usePrefetchQuery from "../../hooks/api/useFetchQuery";
 import {
   AlertCircle,
@@ -107,7 +108,7 @@ export default function AutomationPage() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState("create");
+  const [activeTab, setActiveTab] = useState("workflows");
   const [template, setTemplate] = useState<any[] | null>(null);
   const [userId, setUserId] = useState(null);
   const [googleSheets, setGoogleSheets] = useState<AutomationConfig[] | null>(
@@ -447,16 +448,24 @@ export default function AutomationPage() {
         onValueChange={setActiveTab}
         className="space-y-6"
       >
-        <TabsList className="grid w-full grid-cols-2">
+        <TabsList className="grid w-full grid-cols-3">
+          <TabsTrigger value="workflows" className="flex items-center gap-2">
+            <Zap className="h-4 w-4" />
+            Visual Workflows
+          </TabsTrigger>
           <TabsTrigger value="create" className="flex items-center gap-2">
             <Plus className="h-4 w-4" />
-            {editingId ? "Edit Automation" : "Create New"}
+            {editingId ? "Edit Sheet Sync" : "Google Sheet Sync"}
           </TabsTrigger>
           <TabsTrigger value="manage" className="flex items-center gap-2">
             <MessageSquare className="h-4 w-4" />
-            Manage Automations ({googleSheets?.length ?? 0})
+            Sheet Automations ({googleSheets?.length ?? 0})
           </TabsTrigger>
         </TabsList>
+
+        <TabsContent value="workflows">
+          <WorkflowsOverviewTab />
+        </TabsContent>
 
         <TabsContent value="create">
           <div className="grid gap-6 lg:grid-cols-3">
