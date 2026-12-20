@@ -129,12 +129,12 @@ export function PricingAndDemo() {
           </div>
 
           {/* Right: Durable Demo / Early Access Inquiry Form */}
-          <div className="lg:col-span-6 flex flex-col justify-between rounded-2xl border border-[#E2E8F0] bg-white p-6 sm:p-8 shadow-sm">
-            <div>
+          <div className="lg:col-span-6 flex flex-col rounded-2xl border border-[#E2E8F0] bg-white p-6 sm:p-8 shadow-sm">
+            <div className="flex-1 flex flex-col">
               <h3 className="font-heading text-2xl font-bold text-[#0F172A]">
                 Book an enterprise demo
               </h3>
-              <p className="mt-1.5 text-sm leading-relaxed text-[#475569]">
+              <p className="mt-2 text-base leading-relaxed text-[#475569]">
                 Share your team details and messaging volume. Our onboarding team will schedule a
                 walkthrough and help configure your WhatsApp Cloud API workspace.
               </p>
@@ -176,8 +176,9 @@ export function PricingAndDemo() {
                   </div>
                 </div>
               ) : (
-                <form onSubmit={handleSubmit} className="mt-6 space-y-4">
-                  <div className="grid gap-4 sm:grid-cols-2">
+                <form onSubmit={handleSubmit} className="mt-6 flex-1 flex flex-col justify-between gap-5">
+                  <div className="space-y-5">
+                    <div className="grid gap-4 sm:grid-cols-2">
                     <label className="block space-y-1.5 text-sm font-medium text-[#0F172A]">
                       <span>Full Name</span>
                       <input
@@ -246,6 +247,7 @@ export function PricingAndDemo() {
                       </a>
                     </div>
                   )}
+                  </div>
 
                   <button
                     type="submit"
@@ -261,7 +263,7 @@ export function PricingAndDemo() {
               )}
             </div>
 
-            <div className="mt-6 pt-5 border-t border-[#E2E8F0] flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-[#475569]">
+            <div className="mt-6 pt-5 border-t border-[#E2E8F0] flex flex-wrap items-center justify-between gap-x-5 gap-y-2 text-xs text-[#475569]">
               <span className="inline-flex items-center gap-1.5">
                 <ShieldCheck className="h-4 w-4 text-[#00875A]" />
                 <span>Guided Meta Cloud API onboarding</span>
