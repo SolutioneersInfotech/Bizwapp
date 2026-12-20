@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import * as XLSX from "xlsx";
+import { parseSpreadsheetFile } from "@/lib/spreadsheet";
 import { AlertCircle, CheckCircle2, FileSpreadsheet, Loader2, Upload } from "lucide-react";
 import {
   Dialog,
@@ -88,46 +88,40 @@ export function ImportContactsDialog({
     setSummary(null);
   };
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     setSummary(null);
     setFileName(file.name);
 
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      try {
-        const result = event.target?.result;
-        if (!result || typeof result === "string") return;
-        const workbook = XLSX.read(new Uint8Array(result), { type: "array" });
-        const sheetName = workbook.SheetNames[0];
-        const sheet = workbook.Sheets[sheetName];
-        const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet);
-        if (rows.length === 0) {
-          toast({
-            title: "Empty file",
-            description: "No rows were found in the uploaded spreadsheet.",
-            variant: "destructive",
-          });
-          return;
-        }
-        const detectedHeaders = Object.keys(rows[0]);
-        setHeaders(detectedHeaders);
-        setRawRows(rows);
-        setNameCol(guessColumn(detectedHeaders, ["name", "full name", "contact"]));
-        setPhoneCol(guessColumn(detectedHeaders, ["phone", "mobile", "whatsapp", "tel"]));
-        setEmailCol(guessColumn(detectedHeaders, ["email", "mail"]));
-        setTagsCol(guessColumn(detectedHeaders, ["tag", "segment", "group"]));
-        setNotesCol(guessColumn(detectedHeaders, ["note", "comment"]));
-      } catch {
+    try {
+      const rows = await parseSpreadsheetFile(file);
+      if (rows.length === 0) {
         toast({
-          title: "Parse error",
-          description: "Unable to parse CSV/XLSX file. Please check the file format.",
+          title: "Empty file",
+          description: "No rows were found in the uploaded spreadsheet.",
           variant: "destructive",
         });
+        return;
       }
-    };
-    reader.readAsArrayBuffer(file);
+      const detectedHeaders = Object.keys(rows[0]);
+      setHeaders(detectedHeaders);
+      setRawRows(rows);
+      setNameCol(guessColumn(detectedHeaders, ["name", "full name", "contact"]));
+      setPhoneCol(guessColumn(detectedHeaders, ["phone", "mobile", "whatsapp", "tel"]));
+      setEmailCol(guessColumn(detectedHeaders, ["email", "mail"]));
+      setTagsCol(guessColumn(detectedHeaders, ["tag", "segment", "group"]));
+      setNotesCol(guessColumn(detectedHeaders, ["note", "comment"]));
+    } catch (err: unknown) {
+      toast({
+        title: "Parse error",
+        description:
+          err instanceof Error
+            ? err.message
+            : "Unable to parse CSV/XLSX file. Please check the file format.",
+        variant: "destructive",
+      });
+    }
   };
 
   const mappedPreview: ImportRowPayload[] = rawRows.slice(0, 5).map((row, idx) => ({
@@ -219,7 +213,7 @@ export function ImportContactsDialog({
             <input
               ref={fileInputRef}
               type="file"
-              accept=".csv, application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, application/vnd.ms-excel"
+              accept=".csv, .xlsx, application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
               className="hidden"
               onChange={handleFileChange}
             />
