@@ -54,7 +54,9 @@ function WhatsAppCallbackInner() {
       .catch((err: any) => {
         setStatus("error");
         setMessage(
-          err?.message || "Failed to connect WhatsApp Business account. Please try again.",
+          err?.response?.data?.message ||
+            err?.message ||
+            "Failed to connect WhatsApp Business account. Please try again.",
         );
       });
   }, [searchParams, refreshWhatsAppAccounts, router]);
