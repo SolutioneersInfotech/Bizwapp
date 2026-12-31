@@ -21,15 +21,14 @@ export function AuthSplitLayout({
           {/* Left Enterprise Storytelling Column */}
           <div className="hidden lg:flex lg:col-span-5 flex-col justify-between bg-gradient-to-br from-[#064E3B] via-[#064E3B] to-[#00875A] p-8 xl:p-10 text-white">
             <div className="space-y-8">
-              <Link href="/" className="inline-flex items-center gap-2.5">
+              <Link href="/" className="inline-flex items-center">
                 <Image
-                  src="/BIZWAPP.png"
+                  src="/svg/bizwapp-logo-dark.svg"
                   alt="BizWapp Logo"
-                  width={36}
-                  height={36}
-                  className="rounded-lg bg-white p-0.5"
+                  width={132}
+                  height={38}
+                  className="h-9 w-auto"
                 />
-                <span className="font-heading text-xl font-bold tracking-tight">bizwapp</span>
               </Link>
 
               <div className="space-y-3">
@@ -85,9 +84,8 @@ export function AuthSplitLayout({
           {/* Right Authentication Form Column */}
           <div className="lg:col-span-7 flex flex-col justify-between p-6 sm:p-10 xl:p-12">
             <div className="flex items-center justify-between">
-              <Link href="/" className="lg:hidden inline-flex items-center gap-2">
-                <Image src="/BIZWAPP.png" alt="BizWapp Logo" width={32} height={32} className="rounded-lg" />
-                <span className="font-heading text-lg font-bold text-[#0F172A]">bizwapp</span>
+              <Link href="/" className="lg:hidden inline-flex items-center">
+                <Image src="/svg/bizwapp-logo-light.svg" alt="BizWapp Logo" width={124} height={36} className="h-8 w-auto" />
               </Link>
               <Link
                 href="/"

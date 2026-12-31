@@ -92,9 +92,8 @@ export function FaqAndFooter() {
         <div className="mx-auto max-w-[1320px] px-4 sm:px-6 lg:px-8">
           <div className="grid gap-10 md:grid-cols-12">
             <div className="md:col-span-4 space-y-3">
-              <Link href="/" className="inline-flex items-center gap-2.5">
-                <Image src="/BIZWAPP.png" alt="BizWapp Logo" width={32} height={32} className="rounded-lg" />
-                <span className="font-heading text-lg font-bold text-[#0F172A]">bizwapp</span>
+              <Link href="/" className="inline-flex items-center">
+                <Image src="/svg/bizwapp-logo-light.svg" alt="BizWapp Logo" width={124} height={36} className="h-8 w-auto" />
               </Link>
               <p className="text-sm leading-relaxed text-[#475569] max-w-xs">
                 The WhatsApp Business messaging platform for growing and enterprise teams. Built by

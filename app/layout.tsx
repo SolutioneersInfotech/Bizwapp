@@ -33,6 +33,11 @@ export const metadata: Metadata = {
   },
   description:
     "Turn customer conversations into business growth. Manage WhatsApp Team Inbox, run approved template campaigns, automate workflows, and track analytics in one platform.",
+  icons: {
+    icon: [{ url: "/svg/bizwapp-icon.svg", type: "image/svg+xml" }],
+    shortcut: "/svg/bizwapp-icon.svg",
+    apple: "/svg/bizwapp-icon.svg",
+  },
   openGraph: {
     type: "website",
     siteName: "BizWapp",
@@ -40,14 +45,14 @@ export const metadata: Metadata = {
     description:
       "Unified WhatsApp Business platform for shared team inbox, campaigns, templates, automation, and CRM.",
     url: siteUrl,
-    images: [{ url: "/BIZWAPP.png", width: 512, height: 512, alt: "BizWapp Enterprise Platform" }],
+    images: [{ url: "/svg/bizwapp-icon.svg", width: 252, height: 252, alt: "BizWapp Enterprise Platform" }],
   },
   twitter: {
     card: "summary_large_image",
     title: "BizWapp — Enterprise WhatsApp Business Platform",
     description:
       "Manage customer chats, run campaigns, automate support, and track performance on WhatsApp.",
-    images: ["/BIZWAPP.png"],
+    images: ["/svg/bizwapp-icon.svg"],
   },
 };
 
@@ -59,7 +64,7 @@ export default function RootLayout({
   return (
     <html lang="en" suppressHydrationWarning className={`${inter.variable} ${plusJakartaSans.variable}`}>
       <head>
-        <link rel="icon" href="/favicon.ico" />
+        <link rel="icon" type="image/svg+xml" href="/svg/bizwapp-icon.svg" />
       </head>
       <body className="font-sans antialiased">
         <ThemeProvider

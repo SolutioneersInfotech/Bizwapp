@@ -230,12 +230,29 @@ export function AppSidebar() {
       <SidebarHeader className="flex flex-col gap-4  ">
         <div className="flex items-center gap-2">
           <Image
-                      src="/BIZWAPP.png"
-                      alt="Biz Wapp Logo"
-                      width={54}
-                      height={54}
-                    />
-          <span className="text-xl font-semibold text-green-800">BizWapp</span>
+            src="/svg/bizwapp-logo-light.svg"
+            alt="BizWapp Logo"
+            width={132}
+            height={38}
+            className="h-8 w-auto dark:hidden group-data-[collapsible=icon]:hidden"
+            priority
+          />
+          <Image
+            src="/svg/bizwapp-logo-dark.svg"
+            alt="BizWapp Logo"
+            width={132}
+            height={38}
+            className="hidden h-8 w-auto dark:block group-data-[collapsible=icon]:hidden"
+            priority
+          />
+          <Image
+            src="/svg/bizwapp-icon.svg"
+            alt="BizWapp Icon"
+            width={32}
+            height={32}
+            className="hidden h-8 w-8 group-data-[collapsible=icon]:block"
+            priority
+          />
         </div>
         <WorkspaceSwitcher />
         {/* <div className="relative">

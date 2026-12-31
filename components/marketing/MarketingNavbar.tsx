@@ -64,19 +64,16 @@ export function MarketingNavbar() {
         <div className="flex items-center gap-8">
           <Link
             href="/"
-            className="flex items-center gap-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00875A] rounded-lg"
+            className="flex items-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00875A] rounded-lg"
           >
             <Image
-              src="/BIZWAPP.png"
+              src="/svg/bizwapp-logo-light.svg"
               alt="BizWapp Logo"
-              width={34}
-              height={34}
-              className="rounded-lg"
+              width={132}
+              height={38}
+              className="h-9 w-auto"
               priority
             />
-            <span className="font-heading text-xl font-bold tracking-tight text-[#0F172A]">
-              bizwapp
-            </span>
           </Link>
 
           <nav aria-label="Primary" className="hidden lg:flex items-center gap-1">

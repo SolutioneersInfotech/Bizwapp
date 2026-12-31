@@ -1,3 +1,4 @@
+import Image from "next/image";
 import {
   BarChart3,
   Bell,
@@ -106,11 +107,14 @@ export function ProductPreviewMockup({
         {/* Dark Emerald Sidebar */}
         <div className="hidden sm:flex sm:col-span-3 flex-col justify-between bg-[#064E3B] p-3 text-white">
           <div className="space-y-3">
-            <div className="flex items-center gap-2 px-2 py-1">
-              <span className="flex h-5 w-5 items-center justify-center rounded bg-[#10B981] text-[10px] font-bold text-[#064E3B]">
-                B
-              </span>
-              <span className="font-heading text-sm font-bold tracking-tight">bizwapp</span>
+            <div className="flex items-center px-2 py-1">
+              <Image
+                src="/svg/bizwapp-logo-dark.svg"
+                alt="BizWapp"
+                width={84}
+                height={24}
+                className="h-6 w-auto"
+              />
             </div>
             <ul className="space-y-0.5">
               {SIDEBAR_ITEMS.map((item) => {
