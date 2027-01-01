@@ -12,7 +12,8 @@ const MAX_LEGACY_REQUEST_MARKERS = 16;
 type LegacyRequestStorage = Pick<Storage,"length"|"key"|"getItem"|"setItem"|"removeItem">;
 export const SIGNED_OUT_PENDING_IDENTITY = "signed-out-pending-legacy";
 export const DIRECT_GOOGLE_INTENT_KEY = "bw_direct_google_intent";
-export type DirectGoogleIntent = { id: string; previousGeneration: string | null; requiresChangedGeneration?: boolean };
+const DIRECT_GOOGLE_INTENT_MAX_AGE_MS = 10 * 60_000;
+export type DirectGoogleIntent = { id: string; previousGeneration: string | null; requiresChangedGeneration: boolean; expiresAt: number };
 export const AUTH_MODE = "bw_auth_mode";
 export type Mode = "oidc" | "legacy";
 export type ExplicitLegacyProof = { expectedUserId: string; bearer?: string; intent?: string };
@@ -75,21 +76,27 @@ export function pendingLegacyIntent(storage: Pick<Storage, "getItem"> | null = t
 export function beginDirectGoogleIntent(): boolean {
   if (typeof window === "undefined" || localStorage.getItem(LOGOUT_PENDING)==="1") return false;
   const id=crypto.randomUUID();
-  const intent: DirectGoogleIntent={id,previousGeneration:readLegacyPublicGeneration(),requiresChangedGeneration:Boolean(localStorage.getItem(AUTH_IDENTITY_KEY))};
+  const intent: DirectGoogleIntent={id,previousGeneration:readLegacyPublicGeneration(),requiresChangedGeneration:Boolean(localStorage.getItem(AUTH_IDENTITY_KEY)),expiresAt:Date.now()+DIRECT_GOOGLE_INTENT_MAX_AGE_MS};
   localStorage.setItem(DIRECT_GOOGLE_INTENT_KEY,JSON.stringify(intent));
   localStorage.setItem(LEGACY_INTENT_KEY,id);
   localStorage.setItem(SESSION_CHANGED,crypto.randomUUID());
   return true;
 }
-export function directGoogleIntentFor(id: string | null): DirectGoogleIntent | null {
-  if (!id || typeof window === "undefined") return null;
+export function directGoogleIntentFor(
+  id: string | null,
+  storage: Pick<Storage,"getItem"> | null = typeof window === "undefined" ? null : window.localStorage,
+  now = Date.now(),
+): DirectGoogleIntent | null {
+  if (!id || !storage || pendingLegacyIntent(storage)!==id || storage.getItem(LOGOUT_PENDING)==="1") return null;
   try {
-    const intent=JSON.parse(localStorage.getItem(DIRECT_GOOGLE_INTENT_KEY)||"null") as DirectGoogleIntent | null;
-    return intent?.id===id && (intent.previousGeneration===null || typeof intent.previousGeneration==="string") ? intent : null;
+    const intent=JSON.parse(storage.getItem(DIRECT_GOOGLE_INTENT_KEY)||"null") as DirectGoogleIntent | null;
+    return intent?.id===id && (intent.previousGeneration===null || typeof intent.previousGeneration==="string") &&
+      typeof intent.requiresChangedGeneration==="boolean" && Number.isSafeInteger(intent.expiresAt) &&
+      intent.expiresAt>now && intent.expiresAt<=now+DIRECT_GOOGLE_INTENT_MAX_AGE_MS ? intent : null;
   } catch { return null; }
 }
 export function canCompleteDirectGoogle(intent: DirectGoogleIntent, verifiedMethod: unknown, currentGeneration: string | null): boolean {
-  if (verifiedMethod!=="google-direct") return false;
+  if (verifiedMethod!=="google-direct" || !Number.isSafeInteger(intent.expiresAt) || intent.expiresAt<=Date.now()) return false;
   // Host-only API cookies are not always readable by www. For an ordinary
   // logged-out recovery with no prior identity, the backend marked method
   // is already verified against the exact browser generation. A tombstone

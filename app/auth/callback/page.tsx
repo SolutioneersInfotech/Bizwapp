@@ -1,48 +1,46 @@
 "use client";
 
-import { useEffect, useState, Suspense } from "react";
+import { useEffect, useRef, useState, Suspense } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import Image from "next/image";
 import { AlertCircle } from "lucide-react";
-import { submitTrackedLegacyRequest } from "@/lib/api";
-import { useAuth } from "@/contexts/AuthContext";
+import { directGoogleIntentFor, pendingLegacyIntent } from "@/lib/auth-session-policy";
 import { mapAuthErrorParam } from "@/lib/auth-providers";
 
 function AuthCallbackInner() {
   const searchParams = useSearchParams();
   const router = useRouter();
-  const { beginLegacyAuth, setSession } = useAuth();
   const [error, setError] = useState("");
+  const handled=useRef(false);
 
   useEffect(() => {
+    if (handled.current) return;
+    handled.current=true;
+    // Strip obsolete bearer query parameters without submitting or storing them.
+    const currentUrl=new URL(window.location.href);
+    if(currentUrl.searchParams.has("token")) {
+      currentUrl.searchParams.delete("token");
+      window.history.replaceState(window.history.state,"",currentUrl.pathname+currentUrl.search+currentUrl.hash);
+    }
     const errParam = searchParams?.get("error") ?? null;
     if (errParam) {
       setError(mapAuthErrorParam(errParam));
       return;
     }
 
-    // Legacy backend token callback (centralized OIDC uses /api/oidc/callback)
-    const token = searchParams?.get("token");
-    if (!token) {
-      setError("Authentication failed. No authorization code or token received.");
+    // The deployed direct Google backend uses a marked HttpOnly credential
+    // and redirects to /dashboard. This compatibility surface must never
+    // consume a URL bearer or create a new login intent. Only the existing
+    // short-lived user-initiated direct attempt may continue, and its cookie
+    // authority is independently checked by AuthProvider.
+    const intent=directGoogleIntentFor(pendingLegacyIntent());
+    if (!intent) {
+      setError("No current sign-in attempt was found. Please use Sign In.");
       return;
     }
-
-    const intent=beginLegacyAuth();
-    if (!intent) { setError("Clear the previous browser session before signing in again."); return; }
-    submitTrackedLegacyRequest<{user:any}>("/api/auth/me",intent,{
-      method: "GET",
-      headers: { Authorization: `Bearer ${token}` },
-    })
-      .then(async (data) => {
-        if (await setSession(data.user, token, intent)) router.replace("/dashboard");
-        else setError("Authentication could not be confirmed. Please sign in again.");
-      })
-      .catch(() => {
-        setError("Authentication failed. Please sign in again.");
-      });
-  }, [searchParams, router, beginLegacyAuth, setSession]);
+    router.replace("/dashboard");
+  }, [searchParams, router]);
 
   if (error) {
     return (

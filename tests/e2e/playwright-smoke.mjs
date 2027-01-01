@@ -153,6 +153,7 @@ let heldBetaProfile = null;
 let heldLegacyLogin = null;
 let heldLegacyBetaProfile = null;
 let heldDirectGoogle = null;
+let directCallbackCompat=false;
 let onboardingDismissed = false;
 let existingProfileBio = "Retained biography from fixture";
 const profileBodies=[];
@@ -170,7 +171,7 @@ const apiServer = http.createServer((req, res) => {
   const url = req.url || "";
   if (url.includes("/public/pricing-catalog")) return res.end(JSON.stringify({ success: true, data: mockCatalog }));
   if (url === "/api/auth/auth/google" && req.method === "GET") {
-    const send=()=>{res.setHeader("Set-Cookie", ["token=ci_google_jwt; Path=/; HttpOnly; SameSite=Lax",`bw_legacy_public_generation=${randomUUID()}; Path=/; SameSite=Lax`]);res.writeHead(302,{Location:appBase+"/dashboard"});res.end();};
+    const send=()=>{res.setHeader("Set-Cookie", ["token=ci_google_jwt; Path=/; HttpOnly; SameSite=Lax",`bw_legacy_public_generation=${randomUUID()}; Path=/; SameSite=Lax`]);res.writeHead(302,{Location:appBase+(directCallbackCompat?"/auth/callback?token=ci_beta_jwt":"/dashboard")});res.end();};
     if(heldDirectGoogle){const hold=heldDirectGoogle;heldDirectGoogle=null;hold.started();void hold.gate.then(send);return;}
     return send();
   }
@@ -873,6 +874,53 @@ try {
     releaseOlder?.();heldLegacyLogin=null;
     await supersededContext.close();
   }
+
+
+  // Compatibility callback cannot originate a login, consume an arbitrary
+  // bearer, change a current authority, or invalidate another tab.
+  const callbackContext=await browser.newContext({viewport:{width:1440,height:900}});
+  try {
+    const existing=await callbackContext.newPage();
+    await existing.goto(appBase+"/login",{waitUntil:"networkidle"});
+    await existing.fill('input[placeholder="name@company.com"]',"ci@bizwapp.test");
+    await existing.fill('input[type="password"]',"Password!123");
+    await existing.click('button[type="submit"]');
+    await existing.waitForURL("**/dashboard");
+    await existing.getByRole("button",{name:"User profile menu"}).filter({hasText:"CI Owner"}).waitFor();
+    const previous=await existing.evaluate(()=>[localStorage.getItem("bw_verified_identity"),localStorage.getItem("bw_session_changed"),localStorage.getItem("bw_legacy_auth_intent"),localStorage.getItem("bw_legacy_auth_intent_done")]);
+    const before=profileRequests.length;
+    const forced=await callbackContext.newPage();
+    await forced.goto(appBase+"/auth/callback?token=ci_beta_jwt",{waitUntil:"networkidle"});
+    await forced.getByText("No current sign-in attempt was found. Please use Sign In.").waitFor();
+    assert.equal(new URL(forced.url()).searchParams.has("token"),false);
+    assert.equal(profileRequests.slice(before).includes("Bearer ci_beta_jwt"),false);
+    assert.deepEqual(await forced.evaluate(()=>[localStorage.getItem("bw_verified_identity"),localStorage.getItem("bw_session_changed"),localStorage.getItem("bw_legacy_auth_intent"),localStorage.getItem("bw_legacy_auth_intent_done")]),previous);
+    await forced.goto(appBase+"/auth/callback?error=access_denied&token=ci_beta_jwt",{waitUntil:"networkidle"});
+    await forced.getByText("Sign-in was cancelled. You can try again or use your email and password.").waitFor();
+    assert.equal(profileRequests.slice(before).includes("Bearer ci_beta_jwt"),false);
+    await existing.bringToFront();
+    await existing.getByRole("button",{name:"User profile menu"}).filter({hasText:"CI Owner"}).waitFor();
+    assert.deepEqual(await existing.evaluate(()=>[localStorage.getItem("bw_verified_identity"),localStorage.getItem("bw_session_changed"),localStorage.getItem("bw_legacy_auth_intent"),localStorage.getItem("bw_legacy_auth_intent_done")]),previous);
+    console.log("CI_LEGACY_UNSOLICITED_CALLBACK_INERT_PASS");
+  } finally { await callbackContext.close(); }
+
+  // A valid direct cookie flow can traverse the obsolete callback URL, but
+  // its query bearer is ignored; only the pre-existing intent and marked
+  // browser credential may complete the canonical Google account.
+  const compatContext=await browser.newContext({viewport:{width:1440,height:900}});
+  try {
+    const compat=await compatContext.newPage();
+    await compat.route("**/api/oidc/providers",route=>route.fulfill({status:200,contentType:"application/json",body:JSON.stringify({oidc:false,providers:["google"],legacyGoogle:true})}));
+    await compat.goto(appBase+"/login",{waitUntil:"networkidle"});
+    const before=profileRequests.length;
+    directCallbackCompat=true;
+    await compat.getByRole("button",{name:"Continue with Google"}).click();
+    await compat.waitForURL("**/dashboard");
+    await compat.getByRole("button",{name:"User profile menu"}).filter({hasText:"Legacy Google"}).waitFor();
+    assert.equal(profileRequests.slice(before).includes("Bearer ci_beta_jwt"),false);
+    assert.equal(await compat.evaluate(()=>localStorage.getItem("bw_legacy_auth_intent")===localStorage.getItem("bw_legacy_auth_intent_done")),true);
+    console.log("CI_LEGACY_CALLBACK_COOKIE_PROOF_PASS");
+  } finally { directCallbackCompat=false;await compatContext.close(); }
 
   assert.deepEqual(runtimeErrors, [], `Runtime/hydration errors: ${runtimeErrors.join("; ")}`);
   assert.deepEqual(serverErrors, [], `HTTP 5xx errors: ${serverErrors.join("; ")}`);

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { AuthEpoch, AUTH_IDENTITY_KEY, AUTH_MODE, LEGACY_INTENT_KEY, LEGACY_INTENT_DONE_KEY, LOGOUT_PENDING, SESSION_CHANGED, confirmAppRequestAuthority, currentAppAuthority, mustBlockStaleAppRequest, pendingLegacyIntent, trackLegacyRequest, settleLegacyRequest, hasOutstandingLegacyRequests, LEGACY_LAST_LAUNCH_KEY, identityFingerprint, isExplicitSessionBootstrap, confirmLegacyBearer, getConfirmedLegacyBearer, graphConfigBelongsToIdentity, invalidateAppRequestScope, currentAppRequestScope, canonicalUser, canAdoptVerifiedIdentity, canCompleteDirectGoogle, identityAfterConfirmedLogout, SIGNED_OUT_PENDING_IDENTITY, mergeVerifiedProfile, confirmedBrowserSignOut, resolveAppIdentity, safeAppReturnTo, safeIssuerLogout } from "../lib/auth-session-policy.ts";
+import { AuthEpoch, AUTH_IDENTITY_KEY, AUTH_MODE, LEGACY_INTENT_KEY, LEGACY_INTENT_DONE_KEY, LOGOUT_PENDING, SESSION_CHANGED, confirmAppRequestAuthority, currentAppAuthority, mustBlockStaleAppRequest, pendingLegacyIntent, trackLegacyRequest, settleLegacyRequest, hasOutstandingLegacyRequests, LEGACY_LAST_LAUNCH_KEY, identityFingerprint, isExplicitSessionBootstrap, confirmLegacyBearer, getConfirmedLegacyBearer, graphConfigBelongsToIdentity, invalidateAppRequestScope, currentAppRequestScope, canonicalUser, canAdoptVerifiedIdentity, canCompleteDirectGoogle, directGoogleIntentFor, DIRECT_GOOGLE_INTENT_KEY, identityAfterConfirmedLogout, SIGNED_OUT_PENDING_IDENTITY, mergeVerifiedProfile, confirmedBrowserSignOut, resolveAppIdentity, safeAppReturnTo, safeIssuerLogout } from "../lib/auth-session-policy.ts";
 
 const anon = {status:200,body:{authenticated:false}};
 const oidc = {status:200,body:{authenticated:true,user:{id:"issuer-display",email:"ci@example.test"}}};
@@ -195,14 +195,15 @@ test("confirmed logout during a pending legacy request keeps a non-authority tom
 });
 
 test("direct Google recovery requires explicit intent, backend marked method, and new public generation",async()=>{
-  const intent={id:"direct-1",previousGeneration:"before"};
+  const expiresAt=Date.now()+60_000;
+  const intent={id:"direct-1",previousGeneration:"before",requiresChangedGeneration:true,expiresAt};
   assert.equal(canCompleteDirectGoogle(intent,undefined,"after"),false);
   assert.equal(canCompleteDirectGoogle(intent,"google-direct","before"),false);
   assert.equal(canCompleteDirectGoogle(intent,"google-direct",null),false);
   assert.equal(canCompleteDirectGoogle(intent,"google-direct","after"),true);
-  assert.equal(canCompleteDirectGoogle({id:"ordinary",previousGeneration:null,requiresChangedGeneration:false},"google-direct",null),true);
-  assert.equal(canCompleteDirectGoogle({id:"tombstone",previousGeneration:null,requiresChangedGeneration:true},"google-direct",null),false);
-  assert.equal(canCompleteDirectGoogle({id:"ordinary",previousGeneration:null,requiresChangedGeneration:false},undefined,null),false);
+  assert.equal(canCompleteDirectGoogle({id:"ordinary",previousGeneration:null,requiresChangedGeneration:false,expiresAt},"google-direct",null),true);
+  assert.equal(canCompleteDirectGoogle({id:"tombstone",previousGeneration:null,requiresChangedGeneration:true,expiresAt},"google-direct",null),false);
+  assert.equal(canCompleteDirectGoogle({id:"ordinary",previousGeneration:null,requiresChangedGeneration:false,expiresAt},undefined,null),false);
   const marked={...legacyProfile,body:{...legacyProfile.body,sessionAuthority:{type:"legacy",method:"google-direct"}}};
   const result=await resolveAppIdentity(deps({readOidc:async()=>anon,readProfile:async()=>marked}));
   assert.equal(result.method,"google-direct");
@@ -234,4 +235,21 @@ test("legacy request tracking remains bounded and ambiguous response remains unc
   const s={get length(){return overflow.size},key:i=>Array.from(overflow.keys())[i]??null,getItem:k=>overflow.get(k)??null,setItem:(k,v)=>overflow.set(k,v),removeItem:k=>overflow.delete(k)};
   for(let i=0;i<32;i++)trackLegacyRequest(String(i),s);
   assert.ok(overflow.size<=18);assert.equal(hasOutstandingLegacyRequests(s),true);
+});
+
+test("direct callback requires exact current unexpired intent; no implicit or completed intent",()=>{
+  const now=Date.now();
+  const map=new Map(); const storage={getItem:k=>map.get(k)??null};
+  const intent={id:"direct",previousGeneration:null,requiresChangedGeneration:false,expiresAt:now+60_000};
+  map.set(DIRECT_GOOGLE_INTENT_KEY,JSON.stringify(intent));
+  assert.equal(directGoogleIntentFor("direct",storage,now),null);
+  map.set(LEGACY_INTENT_KEY,"direct");
+  assert.deepEqual(directGoogleIntentFor("direct",storage,now),intent);
+  assert.equal(directGoogleIntentFor("other",storage,now),null);
+  assert.equal(directGoogleIntentFor("direct",storage,now+60_000),null);
+  map.set(LEGACY_INTENT_DONE_KEY,"direct");
+  assert.equal(directGoogleIntentFor("direct",storage,now),null);
+  map.delete(LEGACY_INTENT_DONE_KEY);map.set(LOGOUT_PENDING,"1");
+  assert.equal(directGoogleIntentFor("direct",storage,now),null);
+  assert.equal(canCompleteDirectGoogle({...intent,expiresAt:Date.now()-1},"google-direct","new"),false);
 });
