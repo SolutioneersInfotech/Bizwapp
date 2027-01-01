@@ -1,6 +1,7 @@
 import axios from "axios";
 import { API_BASE_URL, apiUrl } from "./config";
 import { getActiveWorkspaceId, setActiveWorkspaceId } from "./workspace";
+import { confirmLegacyBearer, currentAppRequestScope, getConfirmedLegacyBearer, LOGOUT_PENDING } from "./auth-session-policy";
 
 export const backendApi = axios.create({
   baseURL: API_BASE_URL,
@@ -12,7 +13,7 @@ export const backendApi = axios.create({
 
 backendApi.interceptors.request.use((config) => {
   if (typeof window !== "undefined") {
-    const token = localStorage.getItem("token");
+    const token = getConfirmedLegacyBearer();
     if (token && !config.headers.Authorization) {
       config.headers.Authorization = `Bearer ${token}`;
     }
@@ -28,10 +29,10 @@ let refreshInFlight: Promise<boolean> | null = null;
 
 /** Refreshes the HttpOnly OIDC session via the same-origin BFF (single-flight). */
 export function refreshOidcSession(): Promise<boolean> {
-  if (typeof window === "undefined") return Promise.resolve(false);
+  if (typeof window === "undefined" || localStorage.getItem(LOGOUT_PENDING) === "1") return Promise.resolve(false);
   if (!refreshInFlight) {
     refreshInFlight = fetch("/api/oidc/session", { cache: "no-store", credentials: "include" })
-      .then(async (r) => (r.ok ? Boolean((await r.json())?.authenticated) : false))
+      .then(async (r) => (r.ok && localStorage.getItem(LOGOUT_PENDING) !== "1" ? Boolean((await r.json())?.authenticated) : false))
       .catch(() => false)
       .finally(() => {
         refreshInFlight = null;
@@ -45,8 +46,8 @@ export async function apiFetch<T = any>(
   options: RequestInit = {},
   _retried = false
 ): Promise<T> {
-  const token =
-    typeof window !== "undefined" ? localStorage.getItem("token") : null;
+  const token = getConfirmedLegacyBearer();
+  const scope = currentAppRequestScope();
 
   const headers = new Headers(options.headers || {});
   if (!(options.body instanceof FormData) && !headers.has("Content-Type")) {
@@ -66,8 +67,8 @@ export async function apiFetch<T = any>(
     headers,
   });
 
-  if (response.status === 401 && !_retried && !/\/(logIn|signup)$/i.test(path)) {
-    if (await refreshOidcSession()) {
+  if (response.status === 401 && !_retried && currentAppRequestScope() === scope && getActiveWorkspaceId() === workspaceId && !/\/(logIn|signup)$/i.test(path)) {
+    if (await refreshOidcSession() && currentAppRequestScope() === scope && getActiveWorkspaceId() === workspaceId) {
       return apiFetch<T>(path, options, true);
     }
   }
@@ -82,7 +83,7 @@ export async function apiFetch<T = any>(
     } catch {
       // ignore non-JSON error body
     }
-    if (response.status === 403 && errorCode === "workspace_access_denied") {
+    if (response.status === 403 && errorCode === "workspace_access_denied" && currentAppRequestScope() === scope && getActiveWorkspaceId() === workspaceId) {
       setActiveWorkspaceId(null);
       if (typeof window !== "undefined") {
         window.dispatchEvent(new CustomEvent("bw:workspace-access-denied"));
@@ -104,12 +105,10 @@ const api = axios.create({
   },
 });
 
+/** No inherited Axios Authorization: each request uses current per-tab verified proof. */
 export const setAuthToken = (token: string) => {
-  if (token) {
-    backendApi.defaults.headers.common["Authorization"] = `Bearer ${token}`;
-  } else {
-    delete backendApi.defaults.headers.common["Authorization"];
-  }
+  confirmLegacyBearer(token || null);
+  delete backendApi.defaults.headers.common["Authorization"];
 };
 
 /** WhatsApp Graph credentials are never used as BizWapp app credentials. */

@@ -3,6 +3,24 @@ export const LOGOUT_PENDING = "bw_logout_pending";
 export const SESSION_CHANGED = "bw_session_changed";
 export const AUTH_MODE = "bw_auth_mode";
 export type Mode = "oidc" | "legacy";
+export type ExplicitLegacyProof = { expectedUserId: string; bearer?: string };
+
+// Per-tab proof: storage values and mode alone are not authorization. A token
+// changed by another tab is never forwarded before this tab re-verifies it.
+let confirmedLegacyBearer: string | null = null;
+let appRequestScope = 0;
+export function invalidateAppRequestScope() { return ++appRequestScope; }
+export function currentAppRequestScope() { return appRequestScope; }
+export function confirmLegacyBearer(bearer: string | null) {
+  confirmedLegacyBearer = bearer || null;
+}
+export function getConfirmedLegacyBearer(
+  storage: Pick<Storage, "getItem"> | null = typeof window === "undefined" ? null : window.localStorage,
+): string | null {
+  if (!storage || storage.getItem(LOGOUT_PENDING) === "1" || storage.getItem(AUTH_MODE) !== "legacy") return null;
+  const stored = storage.getItem("token");
+  return stored && stored === confirmedLegacyBearer ? stored : null;
+}
 export interface AppIdentity {
   id: string; email: string; firstName?: string; lastName?: string;
   phone?: string; avatar?: string; authProvider?: string; authServiceSubLinked?: boolean;
@@ -28,9 +46,16 @@ export function canonicalUser(value: unknown): AppIdentity | null {
   if (typeof v.authServiceSubLinked === "boolean") user.authServiceSubLinked = v.authServiceSubLinked;
   return user;
 }
-function profileOutcome(reply: Reply, mode: Mode, bearer: boolean): Outcome {
+function profileOutcome(reply: Reply, mode: Mode, bearer: boolean, expectedSubject?: string): Outcome {
   if (reply.status === 200) {
-    const user = canonicalUser(record(reply.body).user);
+    const body = record(reply.body);
+    const authority = record(body.sessionAuthority);
+    // A canonical user alone is insufficient: a different cookie might have
+    // authenticated the API request. Require exact producer authority evidence.
+    if (authority.type !== mode || (mode === "oidc" && (!expectedSubject || authority.subject !== expectedSubject))) {
+      return { kind: "blocked", code: "session_authority_mismatch" };
+    }
+    const user = canonicalUser(body.user);
     return user ? { kind: "ready", user, mode, bearer } : { kind: "unavailable" };
   }
   const code = record(reply.body).code;
@@ -44,6 +69,7 @@ export async function resolveAppIdentity(deps: {
   readProfile: (legacyBearer?: string) => Promise<Reply>;
   lastMode: Mode | null;
   legacyBearer: string | null;
+  explicitLegacy?: ExplicitLegacyProof;
   current: () => boolean;
   onOidc: () => void;
 }): Promise<Outcome> {
@@ -54,8 +80,21 @@ export async function resolveAppIdentity(deps: {
     if (record(oidc.body).authenticated === true) {
       // Explicit cookie authority: never send a persisted legacy bearer with /me.
       deps.onOidc();
+      const subject = record(record(oidc.body).user).id;
+      if (typeof subject !== "string" || !subject) return { kind: "blocked", code: "session_authority_mismatch" };
       const profile = await deps.readProfile();
-      return deps.current() ? profileOutcome(profile, "oidc", false) : { kind: "unavailable" };
+      return deps.current() ? profileOutcome(profile, "oidc", false, subject) : { kind: "unavailable" };
+    }
+    // Fresh password or legacy OAuth login is an explicit action. Validate
+    // its proof in memory, matching the exact account returned by sign-in,
+    // only after the cookie issuer was checked. Do not fall back to an old account.
+    if (deps.explicitLegacy) {
+      const { expectedUserId, bearer } = deps.explicitLegacy;
+      const reply = await deps.readProfile(bearer);
+      if (!deps.current()) return { kind: "unavailable" };
+      const result = profileOutcome(reply, "legacy", Boolean(bearer));
+      if (result.kind === "ready" && result.user.id !== expectedUserId) return { kind: "blocked", code: "workspace_access_denied" };
+      return result;
     }
     // An expired OIDC session cannot silently resurrect an older legacy identity.
     if (deps.lastMode === "oidc") return { kind: "anonymous" };

@@ -40,12 +40,15 @@ const mockCatalog = {
 
 let refuseLogout = false;
 let profileDenied = false;
+let profileRequiresBearer = false;
+let profileAuthority = {type:"legacy"};
+let profileWrites = 0;
 const profileRequests = [];
 const apiServer = http.createServer((req, res) => {
   res.setHeader("Access-Control-Allow-Origin", req.headers.origin || "http://localhost:3902");
   res.setHeader("Access-Control-Allow-Credentials", "true");
   res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, x-workspace-id, idempotency-key");
-  res.setHeader("Access-Control-Allow-Methods", "GET,POST,PUT,OPTIONS");
+  res.setHeader("Access-Control-Allow-Methods", "GET,POST,PUT,PATCH,OPTIONS");
   if (req.method === "OPTIONS") {
     res.writeHead(204);
     return res.end();
@@ -62,12 +65,17 @@ const apiServer = http.createServer((req, res) => {
     res.setHeader("Set-Cookie", "token=; Path=/; HttpOnly; Max-Age=0; SameSite=Lax");
     return res.end(JSON.stringify({success:true}));
   }
+  if (url.includes("/api/auth/profile") && req.method === "PATCH") {
+    if (req.headers.authorization !== "Bearer ci_jwt") { res.writeHead(401); return res.end(JSON.stringify({code:"unauthorized"})); }
+    profileWrites++;
+    return res.end(JSON.stringify({success:true,user:{id:"u1",email:"ci@bizwapp.test",firstName:"CI",lastName:"Owner"}}));
+  }
   if (url.includes("/api/auth/me")) {
     profileRequests.push(req.headers.authorization || null);
     if (profileDenied) { res.writeHead(403); return res.end(JSON.stringify({code:"workspace_access_denied"})); }
-    const authenticated = req.headers.authorization === "Bearer ci_jwt" || /(?:^|; )token=ci_jwt(?:;|$)/.test(req.headers.cookie || "");
+    const authenticated = req.headers.authorization === "Bearer ci_jwt" || (!profileRequiresBearer && /(?:^|; )token=ci_jwt(?:;|$)/.test(req.headers.cookie || ""));
     if (!authenticated) { res.writeHead(401); return res.end(JSON.stringify({code:"unauthorized"})); }
-    return res.end(JSON.stringify({ success: true, user: { id: "u1", email: "ci@bizwapp.test", firstName: "CI", lastName: "Owner" } }));
+    return res.end(JSON.stringify({ success: true, sessionAuthority:profileAuthority, user: { id: "u1", email: "ci@bizwapp.test", firstName: "CI", lastName: "Owner" } }));
   }
   if (url.endsWith("/workspaces")) return res.end(JSON.stringify({ success: true, workspaces: [{ id: "ws1", _id: "ws1", name: "CI WS", role: "owner", status: "active" }], activeWorkspaceId: "ws1" }));
   if (url.includes("/permissions")) return res.end(JSON.stringify({ success: true, permissions: ["workspace:manage", "team:read", "contacts:read", "conversations:read", "campaigns:read", "automation:read", "reports:read"] }));
@@ -115,11 +123,26 @@ try {
   await page.goto("http://localhost:3902/pricing", { waitUntil: "networkidle" });
   await page.waitForSelector("text=Growth");
 
+  profileRequiresBearer = true;
   await page.goto("http://localhost:3902/login", { waitUntil: "networkidle" });
   await page.fill('input[placeholder="name@company.com"]', "ci@bizwapp.test");
   await page.fill('input[type="password"]', "Password!123");
   await page.click('button[type="submit"]');
   await page.waitForURL("**/dashboard", { timeout: 15000 });
+  await page.waitForFunction(()=>localStorage.getItem("token")==="ci_jwt");
+
+  // Saving profile data is not a fresh login; preserve the verified legacy
+  // bearer even when the backend does not accept a cookie alone.
+  await page.goto("http://localhost:3902/settings?tab=profile", {waitUntil:"networkidle"});
+  await page.waitForSelector("#fullName");
+  await page.fill("#fullName","CI Owner");
+  await page.getByRole("button",{name:"Save Changes",exact:true}).click();
+  for(let i=0;i<30 && profileWrites===0;i++) await new Promise(r=>setTimeout(r,100));
+  assert.equal(profileWrites,1);
+  await page.waitForSelector("#fullName");
+  assert.equal(await page.evaluate(()=>localStorage.getItem("token")),"ci_jwt");
+  assert.ok(page.url().includes("/settings"));
+  profileRequiresBearer=false;
 
   for (const route of ["/contacts", "/conversations", "/templates", "/campaigns", "/automation", "/reports"]) {
     await page.goto(`http://localhost:3902${route}`, { waitUntil: "networkidle" });
@@ -132,6 +155,7 @@ try {
   await page.waitForSelector("text=Total Payable:");
 
   // A stale legacy bearer must not accompany the verified cookie authority.
+  profileAuthority={type:"oidc",subject:"issuer-display"};
   await page.route("**/api/oidc/session", route => route.fulfill({ status:200, contentType:"application/json", body:JSON.stringify({authenticated:true,user:{id:"issuer-display",email:"ci@bizwapp.test"}}) }));
   await page.evaluate(()=>localStorage.setItem("token","old-account-token"));
   profileRequests.length = 0;
@@ -140,11 +164,21 @@ try {
   assert.ok(profileRequests.length > 0);
   assert.ok(profileRequests.every(value=>value === null));
   assert.equal(await page.evaluate(()=>localStorage.getItem("token")),null);
+  // Even a valid canonical API user must be refused if the API authenticated
+  // a different cookie/subject than the verified BFF session.
+  for (const authority of [{type:"legacy"},{type:"oidc",subject:"other-user"}]) {
+    profileAuthority=authority;
+    await page.reload({waitUntil:"networkidle"});
+    await page.waitForSelector("text=Account access could not be verified");
+    assert.equal(await page.locator("text=Current Plan: Growth").count(),0);
+  }
+  profileAuthority={type:"oidc",subject:"issuer-display"};
   profileDenied=true;
   await page.reload({waitUntil:"networkidle"});
   await page.waitForSelector("text=Account access could not be verified");
   assert.equal(await page.locator("text=Current Plan: Growth").count(),0);
   profileDenied=false;
+  profileAuthority={type:"legacy"};
   await page.unroute("**/api/oidc/session");
   // Fresh legacy login still works; explicit logout remains in charge of navigation.
   await page.goto("http://localhost:3902/login",{waitUntil:"networkidle"});
@@ -152,6 +186,7 @@ try {
   await page.fill('input[type="password"]', "Password!123");
   await page.click('button[type="submit"]');
   await page.waitForURL("**/dashboard");
+  await page.waitForFunction(()=>localStorage.getItem("bw_auth_mode")==="legacy" && JSON.parse(localStorage.getItem("user")||"null")?.id==="u1");
   await page.getByRole("button",{name:"User profile menu"}).click();
   refuseLogout=true;
   await page.getByRole("menuitem",{name:"Sign Out"}).click();

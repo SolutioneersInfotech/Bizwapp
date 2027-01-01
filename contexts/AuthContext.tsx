@@ -5,7 +5,7 @@ import { createContext, useContext, useState, useEffect, useCallback, useRef } f
 import type { AuthConfig } from "@/lib/types";
 import { setAuthToken, setWhatsAppAccessToken } from "@/lib/api";
 import { apiUrl } from "@/lib/config";
-import { AuthEpoch, AUTH_MODE, LOGOUT_PENDING, SESSION_CHANGED, canonicalUser, confirmedBrowserSignOut, resolveAppIdentity, safeIssuerLogout, type Mode } from "@/lib/auth-session-policy";
+import { AuthEpoch, AUTH_MODE, LOGOUT_PENDING, SESSION_CHANGED, canonicalUser, confirmedBrowserSignOut, currentAppRequestScope, invalidateAppRequestScope, resolveAppIdentity, safeIssuerLogout, type ExplicitLegacyProof, type Mode } from "@/lib/auth-session-policy";
 import { clearWorkspaceClientCaches, setActiveWorkspaceId } from "@/lib/workspace";
 import { useToast } from "@/hooks/use-toast";
 
@@ -26,6 +26,7 @@ interface AuthContextType {
   authConfig: AuthConfig | null;
   authErrorCode: string | null;
   isLoading: boolean;
+  scopeEpoch: number;
   login: (config: AuthConfig) => Promise<void>;
   setSession: (user: AppUser, token?: string) => void;
   refreshSession: () => Promise<void>;
@@ -62,13 +63,14 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   const currentUser = useRef<AppUser | null>(null);
   const currentMode = useRef<Mode | null>(null);
   const closingSession = useRef(false);
-  const [scopeEpoch, setScopeEpoch] = useState(0);
+  const [scopeEpoch, setScopeEpoch] = useState(currentAppRequestScope);
 
   const applyUser = useCallback((next: AppUser | null, mode: Mode | null = null) => {
     if (currentUser.current?.id !== next?.id || currentMode.current !== mode) {
       setActiveWorkspaceId(null);
       clearWorkspaceClientCaches();
-      setScopeEpoch(value => value + 1);
+      const nextScope = invalidateAppRequestScope();
+      setScopeEpoch(nextScope);
     }
     currentUser.current = next;
     currentMode.current = mode;
@@ -86,12 +88,15 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     setAuthConfig(null);
   }, []);
 
-  const verifySession = useCallback(async (isMounted: () => boolean = () => true) => {
+  const verifySession = useCallback(async (isMounted: () => boolean = () => true, explicitLegacy?: ExplicitLegacyProof) => {
     const generation = epoch.current.begin();
-    const active = () => isMounted() && epoch.current.current(generation) && !closingSession.current;
+    let sessionRevision = localStorage.getItem(SESSION_CHANGED);
+    const activeGeneration = () => isMounted() && epoch.current.current(generation) && !closingSession.current;
+    const active = () => activeGeneration() && localStorage.getItem(LOGOUT_PENDING) !== "1" && localStorage.getItem(SESSION_CHANGED) === sessionRevision;
+    setAuthToken("");
     setIsLoading(true);
     if (localStorage.getItem(LOGOUT_PENDING) === "1") {
-      if (active()) {
+      if (activeGeneration()) {
         clearLegacy(); applyUser(null);
         setAuthErrorCode("sign_out_unconfirmed"); setIsLoading(false);
       }
@@ -99,12 +104,14 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     }
     const stored = localStorage.getItem(AUTH_MODE);
     const lastMode: Mode | null = stored === "oidc" || stored === "legacy" ? stored : null;
+    const storedBearer = localStorage.getItem("token");
     try {
       const result = await resolveAppIdentity({
         readOidc: () => readReply("/api/oidc/session"),
         readProfile: bearer => readReply(apiUrl("/api/auth/me"), bearer),
         lastMode,
-        legacyBearer: localStorage.getItem("token"),
+        legacyBearer: storedBearer,
+        explicitLegacy,
         current: active,
         onOidc: () => {
           if (!active()) return;
@@ -116,11 +123,26 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       });
       if (!active()) return;
       if (result.kind === "ready") {
-        if (!result.bearer) { localStorage.removeItem("token"); setAuthToken(""); }
-        else setAuthToken(localStorage.getItem("token") || "");
+        const bearer = explicitLegacy?.bearer ?? storedBearer;
+        if (result.bearer && (!bearer || (!explicitLegacy && localStorage.getItem("token") !== bearer))) {
+          applyUser(null);
+          setAuthErrorCode("session_unavailable");
+          return;
+        }
         localStorage.setItem(AUTH_MODE, result.mode);
+        if (result.bearer && bearer) {
+          localStorage.setItem("token", bearer);
+          setAuthToken(bearer);
+        } else {
+          localStorage.removeItem("token");
+          setAuthToken("");
+        }
         applyUser(result.user, result.mode);
         setAuthErrorCode(null);
+        if (explicitLegacy) {
+          sessionRevision = crypto.randomUUID();
+          localStorage.setItem(SESSION_CHANGED, sessionRevision);
+        }
       } else {
         applyUser(null);
         setAuthToken("");
@@ -148,7 +170,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     }
     void verifySession(() => active);
     const storageChanged = (event: StorageEvent) => {
-      if (event.key === LOGOUT_PENDING || event.key === SESSION_CHANGED) void verifySession(() => active);
+      if (event.key === null || event.key === LOGOUT_PENDING || event.key === SESSION_CHANGED || event.key === AUTH_MODE || event.key === "token") void verifySession(() => active);
     };
     const restored = (event: PageTransitionEvent) => {
       if (event.persisted) void verifySession(() => active);
@@ -170,15 +192,11 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     if (!verified) throw new Error("Invalid account session");
     epoch.current.begin();
     clearLegacy();
-    if (token) {
-      localStorage.setItem("token", token);
-      setAuthToken(token);
-    }
-    localStorage.setItem(AUTH_MODE, "legacy");
     applyUser(null);
     setAuthErrorCode(null);
-    localStorage.setItem(SESSION_CHANGED, String(Date.now()));
-    void verifySession();
+    // No persisted bearer/default header before the exact account has been
+    // independently checked. A verified OIDC cookie still takes precedence.
+    void verifySession(() => true, { expectedUserId: verified.id, bearer: token });
   }, [applyUser, clearLegacy, verifySession]);
 
   const login = async (config: AuthConfig) => {
@@ -236,7 +254,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       if (confirmed) {
         localStorage.removeItem(LOGOUT_PENDING);
         localStorage.removeItem(AUTH_MODE);
-        localStorage.setItem(SESSION_CHANGED, String(Date.now()));
+        localStorage.setItem(SESSION_CHANGED, crypto.randomUUID());
         setAuthErrorCode(null);
         toast({ title: "Signed out", description: "Your browser session has been cleared." });
         window.location.replace(issuerLogout || "/login");
@@ -265,6 +283,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         authConfig,
         authErrorCode,
         isLoading,
+        scopeEpoch,
         login,
         setSession,
         refreshSession,

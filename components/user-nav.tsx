@@ -13,54 +13,29 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { Button } from "@/components/ui/button"
 import { LogOut, Settings, User } from "lucide-react"
-import { useEffect, useState } from "react"
 import ProfileAvatar from "./profileAvatar"
 
 export function UserNav() {
-  const { logout } = useAuth();
-  const [user, setUser] = useState({
-    firstName: "",
-    lastName: "",
-    email: "",
-  });
+  const { user, logout } = useAuth();
 
   const router = useRouter();
 
   const handleLogout = async () => {
     await logout();
-    router.push("/login");
   };
-
-  useEffect(() => {
-    try {
-      const raw = localStorage.getItem("user");
-      if (raw) {
-        setUser(JSON.parse(raw));
-      }
-    } catch {
-      // ignore invalid JSON
-    }
-  }, []);
-  
-  const initials = `${user?.firstName?.[0] || " "}${user?.lastName?.[0] || "" }`
 
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button variant="ghost" className="relative h-8 w-8 rounded-full">
-          {/* <div className="relative h-8 w-8 rounded-full bg-primary/10"> */}
-            {/* <span className="absolute inset-0 flex items-center justify-center text-sm font-medium text-primary">
-              {initials}
-            </span> */}
-            <ProfileAvatar/>
-          {/* </div> */}
+          <ProfileAvatar/>
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent className="w-56" align="end" forceMount>
         <DropdownMenuLabel className="font-normal">
           <div className="flex flex-col space-y-1">
-            <p className="text-sm font-medium leading-none">{`${user.firstName}  ${user.lastName}`}</p>
-            <p className="text-xs leading-none text-muted-foreground">{user.email}</p>
+            <p className="text-sm font-medium leading-none">{`${user?.firstName || ""} ${user?.lastName || ""}`.trim()}</p>
+            <p className="text-xs leading-none text-muted-foreground">{user?.email || ""}</p>
           </div>
         </DropdownMenuLabel>
         <DropdownMenuSeparator />

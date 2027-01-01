@@ -69,7 +69,7 @@ interface SecuritySummary {
 
 function SettingsPageInner() {
   const searchParams = useSearchParams();
-  const { user: authUser, setSession, logout } = useAuth();
+  const { user: authUser, refreshSession, logout } = useAuth();
   const { activeWorkspace, activeRole } = useWorkspace();
   const { toast } = useToast();
   const { theme, setTheme } = useTheme();
@@ -175,7 +175,9 @@ function SettingsPageInner() {
         }),
       });
       if (res?.user) {
-        setSession(res.user);
+        // This is a profile edit, not a fresh authentication. Preserve the
+        // existing authority and re-read its canonical profile.
+        await refreshSession();
       }
       toast({
         title: "Profile Updated",
@@ -242,7 +244,6 @@ function SettingsPageInner() {
 
   const handleLogout = async () => {
     await logout();
-    window.location.href = "/login";
   };
 
   return (

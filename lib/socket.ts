@@ -2,6 +2,7 @@ import { io, type Socket } from "socket.io-client";
 import { SOCKET_URL } from "@/lib/config";
 import { refreshOidcSession } from "@/lib/api";
 import { getActiveWorkspaceId } from "@/lib/workspace";
+import { getConfirmedLegacyBearer } from "@/lib/auth-session-policy";
 
 export interface AuthenticatedSocketOptions {
   workspaceId?: string | null;
@@ -17,17 +18,17 @@ export function createAuthenticatedSocket(
   userId: string,
   options: AuthenticatedSocketOptions = {},
 ): Socket {
-  const legacyToken =
-    typeof window !== "undefined" ? localStorage.getItem("token") : null;
   const workspaceId = options.workspaceId ?? getActiveWorkspaceId();
-
-  const authPayload: Record<string, string> = {};
-  if (legacyToken) authPayload.token = legacyToken;
-  if (workspaceId) authPayload.workspaceId = workspaceId;
 
   const socket = io(SOCKET_URL, {
     withCredentials: true,
-    auth: Object.keys(authPayload).length > 0 ? authPayload : undefined,
+    auth: (callback) => {
+      const authPayload: Record<string, string> = {};
+      const legacyToken = getConfirmedLegacyBearer();
+      if (legacyToken) authPayload.token = legacyToken;
+      if (workspaceId) authPayload.workspaceId = workspaceId;
+      callback(authPayload);
+    },
     transports: ["websocket", "polling"],
   });
 

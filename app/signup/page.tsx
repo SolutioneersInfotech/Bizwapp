@@ -21,7 +21,7 @@ type SignupPayload = {
 
 export default function SignupPage() {
   const router = useRouter();
-  const { setSession } = useAuth();
+  const { setSession, isLoading: sessionLoading, authErrorCode, logout } = useAuth();
   const { toast } = useToast();
 
   const [firstName, setFirstName] = useState("");
@@ -50,11 +50,12 @@ export default function SignupPage() {
     }
   }, []);
 
+  const signOutPending = authErrorCode === "sign_out_unconfirmed";
   const { mutate } = usePostData<SignupPayload>("/api/auth/signup");
 
   const handleSignup = (e: React.FormEvent) => {
     e.preventDefault();
-    if (isLoading) return;
+    if (isLoading || sessionLoading || signOutPending) return;
     setError("");
 
     if (!firstName.trim() || !lastName.trim()) {
@@ -92,7 +93,7 @@ export default function SignupPage() {
         onSuccess: (data) => {
           setSession(data.user, data.token);
           toast({ title: "Workspace created", description: "Welcome to BizWapp." });
-          router.push(
+          router.replace(
             selectedPlanIntent.plan
               ? `/settings/workspace?section=billing&plan=${encodeURIComponent(selectedPlanIntent.plan)}`
               : "/dashboard",
@@ -126,7 +127,11 @@ export default function SignupPage() {
         </>
       }
     >
-      <SocialAuthButtons disabled={isLoading} />
+      <SocialAuthButtons disabled={isLoading || sessionLoading || signOutPending} />
+      {signOutPending && <div role="alert" className="space-y-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">
+        <p>Sign-out was not confirmed. Clear the previous browser session before creating a new workspace.</p>
+        <button type="button" disabled={sessionLoading} onClick={() => void logout()} className="font-semibold underline">Retry sign-out</button>
+      </div>}
 
       {error && (
         <div
@@ -236,7 +241,7 @@ export default function SignupPage() {
 
         <button
           type="submit"
-          disabled={isLoading}
+          disabled={isLoading || sessionLoading || signOutPending}
           className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#00875A] px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-[#064E3B] disabled:opacity-60 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00875A]"
         >
           {isLoading && <Loader2 className="h-4 w-4 animate-spin" />}

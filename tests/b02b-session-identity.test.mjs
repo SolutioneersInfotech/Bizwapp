@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { AuthEpoch, canonicalUser, confirmedBrowserSignOut, resolveAppIdentity, safeAppReturnTo, safeIssuerLogout } from "../lib/auth-session-policy.ts";
+import { AuthEpoch, AUTH_MODE, LOGOUT_PENDING, confirmLegacyBearer, getConfirmedLegacyBearer, invalidateAppRequestScope, currentAppRequestScope, canonicalUser, confirmedBrowserSignOut, resolveAppIdentity, safeAppReturnTo, safeIssuerLogout } from "../lib/auth-session-policy.ts";
 
 const anon = {status:200,body:{authenticated:false}};
 const oidc = {status:200,body:{authenticated:true,user:{id:"issuer-display",email:"ci@example.test"}}};
-const profile = {status:200,body:{user:{id:"canonical",email:"ci@example.test",access_token:"never-display"}}};
+const profile = {status:200,body:{sessionAuthority:{type:"oidc",subject:"issuer-display"},user:{id:"canonical",email:"ci@example.test",access_token:"never-display"}}};
+const legacyProfile = {...profile,body:{...profile.body,sessionAuthority:{type:"legacy"}}};
 const denied = {status:401,body:{}};
 const deps = (override={}) => ({
   readOidc: async()=>oidc, readProfile:async()=>profile,
@@ -26,9 +27,9 @@ test("verified OIDC cookie wins; no stale bearer or display-only identity", asyn
 });
 
 test("legacy cookie-only sign in and explicit bearer compatibility",async()=>{
-  assert.equal((await resolveAppIdentity(deps({readOidc:async()=>anon,legacyBearer:null}))).mode,"legacy");
+  assert.equal((await resolveAppIdentity(deps({readOidc:async()=>anon,legacyBearer:null,readProfile:async()=>legacyProfile}))).mode,"legacy");
   const calls=[];
-  const result=await resolveAppIdentity(deps({readOidc:async()=>anon,readProfile:async bearer=>{calls.push(bearer);return bearer?profile:denied;}}));
+  const result=await resolveAppIdentity(deps({readOidc:async()=>anon,readProfile:async bearer=>{calls.push(bearer);return bearer?legacyProfile:denied;}}));
   assert.deepEqual(calls,[undefined,"stale-legacy"]);assert.equal(result.bearer,true);
 });
 
@@ -61,4 +62,54 @@ test("canonical identities and return paths are sanitized",()=>{
   assert.equal(safeAppReturnTo("/settings?tab=profile"),"/settings?tab=profile");
   assert.equal(safeIssuerLogout("https://evil.test/oauth/session/end"),null);
   assert.equal(safeIssuerLogout("https://auth.solutioneers.in/oauth/session/end"),"https://auth.solutioneers.in/oauth/session/end");
+});
+
+test("explicit legacy bearer remains scoped to the new login and exact expected user", async()=>{
+  const calls=[];
+  const result=await resolveAppIdentity(deps({readOidc:async()=>anon,lastMode:"oidc",explicitLegacy:{expectedUserId:"canonical",bearer:"fresh"},readProfile:async bearer=>{calls.push(bearer);return legacyProfile;}}));
+  assert.deepEqual(calls,["fresh"]);assert.equal(result.kind,"ready");
+  assert.deepEqual(await resolveAppIdentity(deps({readOidc:async()=>anon,explicitLegacy:{expectedUserId:"different",bearer:"fresh"},readProfile:async()=>legacyProfile})),{kind:"blocked",code:"workspace_access_denied"});
+  calls.length=0;
+  const cookieFirst=await resolveAppIdentity(deps({explicitLegacy:{expectedUserId:"different",bearer:"fresh"},readProfile:async bearer=>{calls.push(bearer);return profile;}}));
+  assert.equal(cookieFirst.mode,"oidc");assert.deepEqual(calls,[undefined]);
+});
+
+test("generic API and socket proof is per tab, current storage, confirmed mode, and not pending logout",()=>{
+  const values=new Map([[AUTH_MODE,"legacy"],["token","old"]]);
+  const storage={getItem:key=>values.get(key)??null};
+  confirmLegacyBearer(null);
+  assert.equal(getConfirmedLegacyBearer(storage),null);
+  confirmLegacyBearer("old");assert.equal(getConfirmedLegacyBearer(storage),"old");
+  values.set("token","other-tab");assert.equal(getConfirmedLegacyBearer(storage),null);
+  confirmLegacyBearer("other-tab");assert.equal(getConfirmedLegacyBearer(storage),"other-tab");
+  values.set(AUTH_MODE,"oidc");assert.equal(getConfirmedLegacyBearer(storage),null);
+  values.set(AUTH_MODE,"legacy");values.set(LOGOUT_PENDING,"1");assert.equal(getConfirmedLegacyBearer(storage),null);
+  values.delete(LOGOUT_PENDING);confirmLegacyBearer(null);assert.equal(getConfirmedLegacyBearer(storage),null);
+});
+
+test("canonical identity boundary invalidates in-flight workspace request scopes",()=>{
+  const admitted=currentAppRequestScope();
+  assert.notEqual(invalidateAppRequestScope(),admitted);
+  const next=currentAppRequestScope();
+  assert.equal(next,admitted+1);
+  assert.equal(invalidateAppRequestScope(),next+1);
+});
+
+test("OIDC cookie and backend canonical profile must prove the same exact issuer subject",async()=>{
+  const invalid = [
+    legacyProfile,
+    {...profile,body:{...profile.body,sessionAuthority:{type:"oidc",subject:"other-user"}}},
+    {...profile,body:{user:profile.body.user}},
+  ];
+  for (const reply of invalid) {
+    let count=0;
+    const result=await resolveAppIdentity(deps({readProfile:async bearer=>{count++;assert.equal(bearer,undefined);return reply;}}));
+    assert.deepEqual(result,{kind:"blocked",code:"session_authority_mismatch"});
+    assert.equal(count,1);
+  }
+  const legacyMismatch=await resolveAppIdentity(deps({readOidc:async()=>anon,readProfile:async()=>profile}));
+  assert.deepEqual(legacyMismatch,{kind:"blocked",code:"session_authority_mismatch"});
+  let called=false;
+  const missingSubject=await resolveAppIdentity(deps({readOidc:async()=>({status:200,body:{authenticated:true,user:{email:"ci@example.test"}}}),readProfile:async()=>{called=true;return profile;}}));
+  assert.deepEqual(missingSubject,{kind:"blocked",code:"session_authority_mismatch"});assert.equal(called,false);
 });
