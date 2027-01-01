@@ -1,7 +1,7 @@
 import axios from "axios";
 import { API_BASE_URL, apiUrl } from "./config";
 import { getActiveWorkspaceId, setActiveWorkspaceId } from "./workspace";
-import { confirmLegacyBearer, currentAppAuthority, currentAppRequestScope, getConfirmedLegacyBearer, isExplicitSessionBootstrap, mustBlockStaleAppRequest, requestAppAuthorityRecheck, LOGOUT_PENDING } from "./auth-session-policy";
+import { AUTH_IDENTITY_KEY, GRAPH_OWNER_KEY, confirmLegacyBearer, currentAppAuthority, currentAppRequestScope, getConfirmedLegacyBearer, graphConfigBelongsToIdentity, isExplicitSessionBootstrap, mustBlockStaleAppRequest, requestAppAuthorityRecheck, LOGOUT_PENDING } from "./auth-session-policy";
 
 export const backendApi = axios.create({
   baseURL: API_BASE_URL,
@@ -116,6 +116,13 @@ const api = axios.create({
   headers: {
     "Content-Type": "application/json",
   },
+});
+api.interceptors.request.use((config) => {
+  if (typeof window === "undefined" || !currentAppAuthority() || !graphConfigBelongsToIdentity(localStorage.getItem(GRAPH_OWNER_KEY),localStorage.getItem(AUTH_IDENTITY_KEY))) {
+    requestAppAuthorityRecheck();
+    return Promise.reject(new Error("Reconnect WhatsApp credentials for the verified account."));
+  }
+  return config;
 });
 
 /** No inherited Axios Authorization: each request uses current per-tab verified proof. */

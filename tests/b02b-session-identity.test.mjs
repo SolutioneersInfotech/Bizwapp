@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { AuthEpoch, AUTH_IDENTITY_KEY, AUTH_MODE, LOGOUT_PENDING, SESSION_CHANGED, confirmAppRequestAuthority, currentAppAuthority, mustBlockStaleAppRequest, identityFingerprint, isExplicitSessionBootstrap, confirmLegacyBearer, getConfirmedLegacyBearer, invalidateAppRequestScope, currentAppRequestScope, canonicalUser, mergeVerifiedProfile, confirmedBrowserSignOut, resolveAppIdentity, safeAppReturnTo, safeIssuerLogout } from "../lib/auth-session-policy.ts";
+import { AuthEpoch, AUTH_IDENTITY_KEY, AUTH_MODE, LOGOUT_PENDING, SESSION_CHANGED, confirmAppRequestAuthority, currentAppAuthority, mustBlockStaleAppRequest, identityFingerprint, isExplicitSessionBootstrap, confirmLegacyBearer, getConfirmedLegacyBearer, graphConfigBelongsToIdentity, invalidateAppRequestScope, currentAppRequestScope, canonicalUser, mergeVerifiedProfile, confirmedBrowserSignOut, resolveAppIdentity, safeAppReturnTo, safeIssuerLogout } from "../lib/auth-session-policy.ts";
 
 const anon = {status:200,body:{authenticated:false}};
 const oidc = {status:200,body:{authenticated:true,user:{id:"issuer-display",email:"ci@example.test"}}};
@@ -147,4 +147,11 @@ test("cross-tab authority fingerprint changes only with identity and stale reque
   assert.equal(isExplicitSessionBootstrap("/api/auth/me"),false);
   assert.equal(isExplicitSessionBootstrap("/api/auth/profile"),false);
   assert.equal(isExplicitSessionBootstrap("/api/auth/public/pricing-catalog"),true);
+});
+
+test("browser-only Graph tokens cannot belong to an unbound or switched account",()=>{
+  assert.equal(graphConfigBelongsToIdentity(null,"verified-a"),false);
+  assert.equal(graphConfigBelongsToIdentity("verified-a","verified-b"),false);
+  assert.equal(graphConfigBelongsToIdentity("verified-a",null),false);
+  assert.equal(graphConfigBelongsToIdentity("verified-a","verified-a"),true);
 });

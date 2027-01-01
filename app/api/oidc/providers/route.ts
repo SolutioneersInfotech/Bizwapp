@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { isOidcConfigured, oidcConfig } from "@/lib/server/oidc";
+import { allowConfiguredLegacyGoogle, isOidcConfigured, oidcConfig } from "@/lib/server/oidc";
 
 export const dynamic = "force-dynamic";
 
@@ -14,10 +14,12 @@ export async function GET() {
   const legacyGoogle = process.env.NEXT_PUBLIC_GOOGLE_AUTH_ENABLED !== "false";
 
   if (!isOidcConfigured()) {
-    return NextResponse.json({ oidc: false, providers: legacyGoogle ? ["google"] : [], legacyGoogle });
+    const showLegacyGoogle = allowConfiguredLegacyGoogle(legacyGoogle, false, false, false);
+    return NextResponse.json({ oidc: false, providers: showLegacyGoogle ? ["google"] : [], legacyGoogle: showLegacyGoogle });
   }
 
   let configured: string[] = [];
+  let discoverySucceeded = false;
   try {
     const res = await fetch(`${c.issuer}/v1/auth/social/providers`, {
       next: { revalidate: 60 },
@@ -25,7 +27,8 @@ export async function GET() {
     });
     if (res.ok) {
       const json = (await res.json()) as { providers?: unknown };
-      if (Array.isArray(json.providers)) {
+      if (Array.isArray(json.providers) && json.providers.every((item) => typeof item === "string")) {
+        discoverySucceeded = true;
         configured = json.providers.filter((p): p is string => typeof p === "string");
       }
     }
@@ -40,7 +43,7 @@ export async function GET() {
 
   // Preserve existing Google login through the legacy BizWapp backend when the
   // centralized service has not (yet) configured Google.
-  const showLegacyGoogle = legacyGoogle && !providers.includes("google");
+  const showLegacyGoogle = allowConfiguredLegacyGoogle(legacyGoogle, true, discoverySucceeded, providers.includes("google"));
 
   return NextResponse.json({ oidc: true, providers, legacyGoogle: showLegacyGoogle });
 }

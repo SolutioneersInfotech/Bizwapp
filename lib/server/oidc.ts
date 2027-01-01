@@ -13,8 +13,11 @@ export const ID_COOKIE = "sol_id_token";
 export const TX_COOKIE = "bw_oidc_tx";
 export const LOGOUT_FENCE_COOKIE = "bw_oidc_logout_fence";
 export const SESSION_BINDING_COOKIE = "bw_oidc_session_binding";
+export const LOGIN_GENERATION_COOKIE = "bw_oidc_login_generation";
 // Random, non-secret browser notification only. Never an authentication input.
 export const PUBLIC_GENERATION_COOKIE = "bw_oidc_public_generation";
+export const PUBLIC_CREDENTIAL_COOKIE = "bw_oidc_public_credential_generation";
+export const UNMARKED_CREDENTIAL_GENERATION = "existing-oidc";
 export const LOGOUT_FENCE_MAX_AGE = 31 * 86400;
 export const SESSION_BINDING_MAX_AGE = 30 * 86400;
 
@@ -36,6 +39,11 @@ export function oidcConfig() {
     secret: process.env.AUTH_SESSION_SECRET || "",
     isProduction: process.env.NODE_ENV === "production",
   };
+}
+
+/** A failed provider discovery is not proof that centralized Google is absent. */
+export function allowConfiguredLegacyGoogle(legacyEnabled: boolean, oidcConfigured: boolean, discoverySucceeded: boolean, centralizedGoogle: boolean): boolean {
+  return legacyEnabled && (!oidcConfigured || (discoverySucceeded && !centralizedGoogle));
 }
 
 export function isOidcConfigured(): boolean {
@@ -84,7 +92,8 @@ export function verifyPayload<T>(value: string | undefined): T | null {
 }
 
 type LogoutFence = { kind: "absent" } | { kind: "invalid" } | { kind: "valid"; fingerprint: string };
-export type OidcSessionBinding = { kind: "oidc-session-binding"; fence: string | null; subject: string; exp: number };
+type LoginGeneration = { kind: "absent" } | { kind: "invalid" } | { kind: "valid"; fingerprint: string };
+export type OidcSessionBinding = { kind: "oidc-session-binding"; fence: string | null; generation: string | null; subject: string; exp: number };
 
 export function issueLogoutFence(): string {
   return signPayload({ kind: "oidc-logout-fence", nonce: randomToken(32), exp: Date.now() + LOGOUT_FENCE_MAX_AGE * 1000 });
@@ -101,6 +110,28 @@ export function readLogoutFence(raw: string | undefined): LogoutFence {
   return { kind: "valid", fingerprint: createHash("sha256").update(raw).digest("base64url") };
 }
 
+/** Written only by the explicit login-start endpoint, not a callback or
+ * refresh response. A same-fence older response cannot replace this authority. */
+export function issueLoginGeneration(fence: string | null): string {
+  return signPayload({ kind: "oidc-login-generation", nonce: randomToken(32), fence, exp: Date.now() + LOGOUT_FENCE_MAX_AGE * 1000 });
+}
+export function readLoginGeneration(raw: string | undefined, fence: LogoutFence): LoginGeneration {
+  if (fence.kind === "invalid") return {kind:"invalid"};
+  if (raw === undefined) return {kind:"absent"};
+  const gen = verifyPayload<{kind?:unknown;nonce?:unknown;fence?:unknown;exp?:unknown}>(raw);
+  if (!gen || gen.kind !== "oidc-login-generation" || typeof gen.nonce !== "string" ||
+      !/^[A-Za-z0-9_-]{43}$/.test(gen.nonce) ||
+      (gen.fence !== null && (typeof gen.fence !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(gen.fence))) ||
+      typeof gen.exp !== "number" || !Number.isSafeInteger(gen.exp) || gen.exp <= Date.now() ||
+      (fence.kind === "valid" && gen.fence !== fence.fingerprint)) return {kind:"invalid"};
+  return {kind:"valid",fingerprint:createHash("sha256").update(raw).digest("base64url")};
+}
+export function transactionMatchesGeneration(transactionGeneration: unknown, generation: LoginGeneration): boolean {
+  if (generation.kind === "invalid") return false;
+  if (generation.kind === "valid") return transactionGeneration === generation.fingerprint;
+  return transactionGeneration === null || transactionGeneration === undefined;
+}
+
 export function transactionMatchesFence(transactionFence: unknown, fence: LogoutFence): boolean {
   if (fence.kind === "invalid") return false;
   if (fence.kind === "valid") return transactionFence === fence.fingerprint;
@@ -109,20 +140,22 @@ export function transactionMatchesFence(transactionFence: unknown, fence: Logout
   return transactionFence === null || transactionFence === undefined;
 }
 
-export function issueSessionBinding(subject: string, fence: string | null): string {
-  return signPayload({ kind: "oidc-session-binding", subject, fence, exp: Date.now() + SESSION_BINDING_MAX_AGE * 1000 });
+export function issueSessionBinding(subject: string, fence: string | null, generation: string | null = null): string {
+  return signPayload({ kind: "oidc-session-binding", subject, fence, generation, exp: Date.now() + SESSION_BINDING_MAX_AGE * 1000 });
 }
 
-export function readSessionBinding(raw: string | undefined, fence: LogoutFence): { allowed: boolean; binding: OidcSessionBinding | null } {
-  if (fence.kind === "invalid") return { allowed: false, binding: null };
-  if (raw === undefined) return { allowed: fence.kind === "absent", binding: null };
+export function readSessionBinding(raw: string | undefined, fence: LogoutFence, generation: LoginGeneration = {kind:"absent"}): { allowed: boolean; binding: OidcSessionBinding | null } {
+  if (fence.kind === "invalid" || generation.kind === "invalid" || (fence.kind === "valid" && generation.kind !== "valid")) return { allowed: false, binding: null };
+  if (raw === undefined) return { allowed: fence.kind === "absent" && generation.kind === "absent", binding: null };
   const binding = verifyPayload<OidcSessionBinding>(raw);
   if (!binding || binding.kind !== "oidc-session-binding" || typeof binding.subject !== "string" ||
       !binding.subject || (binding.fence !== null && (typeof binding.fence !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(binding.fence))) ||
+      (binding.generation !== null && (typeof binding.generation !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(binding.generation))) ||
       !Number.isSafeInteger(binding.exp) || binding.exp <= Date.now()) {
     return { allowed: false, binding: null };
   }
   if (fence.kind === "valid" && binding.fence !== fence.fingerprint) return { allowed: false, binding: null };
+  if (generation.kind === "valid" ? binding.generation !== generation.fingerprint : binding.generation !== null) return { allowed:false,binding:null };
   // A naturally expired fence has outlived all pre-logout refresh cookies;
   // an otherwise valid, newer session binding remains usable.
   return { allowed: true, binding };

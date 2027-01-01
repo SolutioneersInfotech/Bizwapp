@@ -9,6 +9,8 @@ import {
   SESSION_BINDING_COOKIE,
   issueLogoutFence,
   PUBLIC_GENERATION_COOKIE,
+  PUBLIC_CREDENTIAL_COOKIE,
+  LOGIN_GENERATION_COOKIE,
   randomToken,
   oidcConfig,
   revokeRefreshToken,
@@ -48,8 +50,9 @@ export async function POST(req: NextRequest) {
   // write this generation; subsequent session reads reject their binding.
   res.cookies.set(LOGOUT_FENCE_COOKIE, issueLogoutFence(), sessionCookieOptions(LOGOUT_FENCE_MAX_AGE));
   res.cookies.set(PUBLIC_GENERATION_COOKIE, randomToken(16), { ...sessionCookieOptions(LOGOUT_FENCE_MAX_AGE), httpOnly: false });
+  res.cookies.set(PUBLIC_CREDENTIAL_COOKIE, "", { ...sessionCookieOptions(0), httpOnly: false });
   res.cookies.set(TX_COOKIE, "", { ...sessionCookieOptions(0), path: "/api/oidc" });
-  for (const name of [ACCESS_COOKIE, REFRESH_COOKIE, ID_COOKIE, SESSION_BINDING_COOKIE]) {
+  for (const name of [ACCESS_COOKIE, REFRESH_COOKIE, ID_COOKIE, SESSION_BINDING_COOKIE, LOGIN_GENERATION_COOKIE]) {
     res.cookies.set(name, "", { ...sessionCookieOptions(0), maxAge: 0 });
   }
   return res;

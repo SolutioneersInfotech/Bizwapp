@@ -2,6 +2,12 @@ import { NextRequest, NextResponse } from "next/server";
 import {
   TX_COOKIE,
   LOGOUT_FENCE_COOKIE,
+  LOGIN_GENERATION_COOKIE,
+  PUBLIC_GENERATION_COOKIE,
+  LOGOUT_FENCE_MAX_AGE,
+  issueLoginGeneration,
+  readLoginGeneration,
+  sessionCookieOptions,
   readLogoutFence,
   isOidcConfigured,
   oidcConfig,
@@ -50,6 +56,9 @@ export async function GET(req: NextRequest) {
     if (!configured.includes(idp)) return fail("provider_unavailable");
   }
 
+  const generationCookie = issueLoginGeneration(fence.kind === "valid" ? fence.fingerprint : null);
+  const generation = readLoginGeneration(generationCookie, fence);
+  if (generation.kind !== "valid") return fail("provider_unavailable");
   const state = randomToken(24);
   const nonce = randomToken(24);
   const codeVerifier = randomToken(48);
@@ -68,7 +77,11 @@ export async function GET(req: NextRequest) {
   if (idp) url.searchParams.set("idp_hint", idp);
 
   const res = NextResponse.redirect(url.toString(), 302);
-  res.cookies.set(TX_COOKIE, signPayload({ state, nonce, codeVerifier, returnTo, fence: fence.kind === "valid" ? fence.fingerprint : null, exp: Date.now() + 10 * 60_000 }), {
+  res.cookies.set(LOGIN_GENERATION_COOKIE, generationCookie, sessionCookieOptions(LOGOUT_FENCE_MAX_AGE));
+  // Non-secret notice only: a previous browser tab can stop before its next
+  // request, even while this new callback is still pending.
+  res.cookies.set(PUBLIC_GENERATION_COOKIE, generation.fingerprint, {...sessionCookieOptions(LOGOUT_FENCE_MAX_AGE),httpOnly:false});
+  res.cookies.set(TX_COOKIE, signPayload({ state, nonce, codeVerifier, returnTo, fence: fence.kind === "valid" ? fence.fingerprint : null, generation:generation.fingerprint, exp: Date.now() + 10 * 60_000 }), {
     httpOnly: true,
     secure: c.isProduction,
     sameSite: "lax",

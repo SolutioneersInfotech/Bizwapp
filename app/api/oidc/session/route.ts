@@ -4,6 +4,10 @@ import {
   ID_COOKIE,
   REFRESH_COOKIE,
   LOGOUT_FENCE_COOKIE,
+  LOGIN_GENERATION_COOKIE,
+  PUBLIC_CREDENTIAL_COOKIE,
+  UNMARKED_CREDENTIAL_GENERATION,
+  readLoginGeneration,
   SESSION_BINDING_COOKIE,
   SESSION_BINDING_MAX_AGE,
   issueSessionBinding,
@@ -26,6 +30,7 @@ function clearAll(res: NextResponse) {
   for (const name of [ACCESS_COOKIE, REFRESH_COOKIE, ID_COOKIE, SESSION_BINDING_COOKIE]) {
     res.cookies.set(name, "", { ...sessionCookieOptions(0), maxAge: 0 });
   }
+  res.cookies.set(PUBLIC_CREDENTIAL_COOKIE, "", {...sessionCookieOptions(0),httpOnly:false});
   return res;
 }
 
@@ -42,7 +47,8 @@ export async function GET(req: NextRequest) {
   }
 
   const fence = readLogoutFence(req.cookies.get(LOGOUT_FENCE_COOKIE)?.value);
-  const admitted = readSessionBinding(req.cookies.get(SESSION_BINDING_COOKIE)?.value, fence);
+  const generation = readLoginGeneration(req.cookies.get(LOGIN_GENERATION_COOKIE)?.value, fence);
+  const admitted = readSessionBinding(req.cookies.get(SESSION_BINDING_COOKIE)?.value, fence, generation);
   const anonymous = () => clearAll(NextResponse.json(ANON, { headers: { "Cache-Control": "no-store" } }));
   const unavailable = () => NextResponse.json({error:"session_unavailable"}, {status:503,headers:{"Cache-Control":"no-store"}});
   if (fence.kind === "invalid") return clearAll(NextResponse.json({error:"invalid_session_fence"},{status:409,headers:{"Cache-Control":"no-store"}}));
@@ -51,7 +57,9 @@ export async function GET(req: NextRequest) {
   const bind = (res: NextResponse, subject: string) => {
     // Preserve the admitted generation; never issue, clear, or update the logout fence.
     const fingerprint = admitted.binding?.fence ?? (fence.kind === "valid" ? fence.fingerprint : null);
-    res.cookies.set(SESSION_BINDING_COOKIE, issueSessionBinding(subject, fingerprint), sessionCookieOptions(SESSION_BINDING_MAX_AGE));
+    const loginGeneration = admitted.binding?.generation ?? (generation.kind === "valid" ? generation.fingerprint : null);
+    res.cookies.set(SESSION_BINDING_COOKIE, issueSessionBinding(subject, fingerprint, loginGeneration), sessionCookieOptions(SESSION_BINDING_MAX_AGE));
+    res.cookies.set(PUBLIC_CREDENTIAL_COOKIE, loginGeneration ?? UNMARKED_CREDENTIAL_GENERATION, {...sessionCookieOptions(SESSION_BINDING_MAX_AGE),httpOnly:false});
     return res;
   };
 

@@ -11,7 +11,11 @@ import {
   safeReturnTo,
   claimsToUser,
   pkceChallenge,
+  allowConfiguredLegacyGoogle,
   issueLogoutFence,
+  issueLoginGeneration,
+  readLoginGeneration,
+  transactionMatchesGeneration,
   readLogoutFence,
   issueSessionBinding,
   readSessionBinding,
@@ -76,8 +80,10 @@ describe("B02-B Frontend OIDC & Auth Integration", () => {
     assert.equal(transactionMatchesFence(null, fence), false);
     assert.equal(transactionMatchesFence(undefined, fence), false);
     assert.equal(transactionMatchesFence(fence.fingerprint, fence), true);
-    const fresh = issueSessionBinding("subject-b", fence.fingerprint);
-    assert.deepEqual(readSessionBinding(fresh, fence).binding.subject, "subject-b");
+    const generation = readLoginGeneration(issueLoginGeneration(fence.fingerprint),fence);
+    const fresh = issueSessionBinding("subject-b", fence.fingerprint,generation.fingerprint);
+    assert.equal(readSessionBinding(fresh, fence).allowed,false);
+    assert.deepEqual(readSessionBinding(fresh, fence,generation).binding.subject, "subject-b");
     const nextFence = readLogoutFence(issueLogoutFence());
     assert.equal(readSessionBinding(fresh, nextFence).allowed, false);
     assert.equal(transactionMatchesFence(fence.fingerprint, nextFence), false);
@@ -87,6 +93,30 @@ describe("B02-B Frontend OIDC & Auth Integration", () => {
       assert.equal(readSessionBinding(fresh, invalid).allowed, false);
       assert.equal(transactionMatchesFence(fence.fingerprint, invalid), false);
     }
+  });
+
+  it("independent login generations reject a late refresh or callback without requiring logout",()=>{
+    const fence=readLogoutFence(issueLogoutFence());
+    const a=readLoginGeneration(issueLoginGeneration(fence.fingerprint),fence);
+    const b=readLoginGeneration(issueLoginGeneration(fence.fingerprint),fence);
+    assert.equal(a.kind,"valid");assert.equal(b.kind,"valid");assert.notEqual(a.fingerprint,b.fingerprint);
+    const alpha=issueSessionBinding("subject-a",fence.fingerprint,a.fingerprint);
+    const beta=issueSessionBinding("subject-b",fence.fingerprint,b.fingerprint);
+    assert.equal(readSessionBinding(alpha,fence,a).allowed,true);
+    assert.equal(readSessionBinding(beta,fence,b).allowed,true);
+    assert.equal(readSessionBinding(alpha,fence,b).allowed,false);
+    assert.equal(readSessionBinding(beta,fence,{kind:"absent"}).allowed,false);
+    assert.equal(transactionMatchesGeneration(a.fingerprint,b),false);
+    assert.equal(transactionMatchesGeneration(b.fingerprint,b),true);
+    assert.equal(readSessionBinding(undefined,fence,b).allowed,false);
+  });
+
+  it("configured legacy recovery does not silently expand during an issuer outage",()=>{
+    assert.equal(allowConfiguredLegacyGoogle(true,false,false,false),true);
+    assert.equal(allowConfiguredLegacyGoogle(true,true,true,false),true);
+    assert.equal(allowConfiguredLegacyGoogle(true,true,false,false),false);
+    assert.equal(allowConfiguredLegacyGoogle(true,true,true,true),false);
+    assert.equal(allowConfiguredLegacyGoogle(false,true,true,false),false);
   });
 
   it("prevents open redirects in safeReturnTo", () => {

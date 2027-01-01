@@ -359,6 +359,8 @@ try {
 // Delayed Set-Cookie and account-switch regressions against the actual compiled
 // BFF, not the earlier mocked OIDC display endpoint.
 const realContext=await browser.newContext({viewport:{width:1440,height:900}});
+let graphAttempts=0;
+await realContext.route("https://graph.facebook.com/**", route=>{graphAttempts++;return route.abort();});
 let realPage;
 const boundedArrival=(p,label)=>new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(new Error(label+" did not reach mock token endpoint")),6000);p.then(()=>{clearTimeout(timer);resolve();},reject);});
 try {
@@ -427,7 +429,45 @@ try {
   assert.ok((await getLogin()).headers().location.includes("error=invalid_session_fence"));
   assert.equal((await signOut()).status(),200);
 
-  // Explicit new transaction binds the latest fence and succeeds.
+  // Different-subject login without a logout uses a new independent generation.
+  // A held Alpha refresh cannot overwrite Beta authority under the same fence.
+  nextOidcSubject="ci-oidc-alpha";
+  const alphaStart=await beginCallback();
+  assert.equal((await realContext.request.get(alphaStart,{maxRedirects:0})).status(),302);
+  assert.equal((await (await getSession()).json()).user.id,"ci-oidc-alpha");
+  await realContext.clearCookies({name:"sol_access_token"});
+  const switchedRefresh=holdGrant("refresh_token");
+  const oldRefresh=realContext.request.get(appBase+"/api/oidc/session");
+  await boundedArrival(switchedRefresh.arrived,"Held old-account refresh");
+  nextOidcSubject="ci-oidc-beta";
+  const betaStart=await beginCallback();
+  assert.equal((await realContext.request.get(betaStart,{maxRedirects:0})).status(),302);
+  assert.equal((await (await getSession()).json()).user.id,"ci-oidc-beta");
+  switchedRefresh.release();
+  assert.equal((await (await oldRefresh).json()).user.id,"ci-oidc-alpha");
+  const markerPair=await realContext.cookies();
+  const marker=(name)=>markerPair.find(cookie=>cookie.name===name)?.value;
+  assert.ok(marker("bw_oidc_public_generation"));
+  assert.ok(marker("bw_oidc_public_credential_generation"));
+  assert.notEqual(marker("bw_oidc_public_generation"),marker("bw_oidc_public_credential_generation"));
+  assert.equal((await (await getSession()).json()).authenticated,false);
+
+  // An old callback already exchanging under the previous login intent cannot
+  // outrun a newer explicit login under the same logout fence either.
+  nextOidcSubject="ci-oidc-alpha";
+  const earlierCallbackUrl=await beginCallback();
+  const earlierCallback=holdGrant("authorization_code");
+  const oldLogin=realContext.request.get(earlierCallbackUrl,{maxRedirects:0});
+  await boundedArrival(earlierCallback.arrived,"Held old-account callback");
+  nextOidcSubject="ci-oidc-beta";
+  const laterCallbackUrl=await beginCallback();
+  assert.equal((await realContext.request.get(laterCallbackUrl,{maxRedirects:0})).status(),302);
+  assert.equal((await (await getSession()).json()).user.id,"ci-oidc-beta");
+  earlierCallback.release();
+  assert.equal((await oldLogin).status(),302);
+  assert.equal((await (await getSession()).json()).authenticated,false);
+
+  // Explicit new transaction binds the latest fence and generation and succeeds.
   realPage=await realContext.newPage();
   realPage.on("pageerror",err=>runtimeErrors.push(err.message));
   realPage.on("response",resp=>{if(resp.status()>=500) serverErrors.push(`${resp.status()} ${resp.url()}`);});
@@ -435,6 +475,10 @@ try {
   await realPage.getByRole("button",{name:"User profile menu"}).waitFor();
   await realPage.waitForFunction(()=>JSON.parse(localStorage.getItem("user")||"null")?.id==="oidc-account-a");
   await realPage.waitForFunction(()=>document.cookie.includes("bw_oidc_public_generation=") && !document.cookie.includes("sol_access_token="));
+  await realPage.evaluate(()=>{
+    localStorage.setItem("bw_whatsapp_auth_owner",localStorage.getItem("bw_verified_identity"));
+    localStorage.setItem("whatsapp_auth",JSON.stringify({phoneNumberId:"fixture",whatsappBusinessAccountId:"fixture",accessToken:"fixture-never-send"}));
+  });
   await realPage.goto(appBase+"/settings?tab=profile",{waitUntil:"networkidle"});
   await realPage.waitForSelector("#fullName");
   const alphaRev=await realPage.evaluate(()=>localStorage.getItem("bw_session_changed"));
@@ -466,6 +510,9 @@ try {
   await second.getByRole("button",{name:"User profile menu"}).filter({hasText:"CI Beta"}).waitFor();
   await second.waitForFunction(()=>JSON.parse(localStorage.getItem("user")||"null")?.id==="oidc-account-b");
   assert.notEqual(await second.evaluate(()=>localStorage.getItem("bw_session_changed")),alphaRev);
+  assert.equal(await second.evaluate(()=>localStorage.getItem("whatsapp_auth")),null);
+  assert.equal(await second.evaluate(()=>localStorage.getItem("bw_whatsapp_auth_owner")),null);
+  assert.equal(graphAttempts,0);
   await realPage.bringToFront();
   const betaMenu=realPage.getByRole("button",{name:"User profile menu"}).filter({hasText:"CI Beta"});
   await betaMenu.waitFor();

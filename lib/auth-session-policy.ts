@@ -2,6 +2,7 @@
 export const LOGOUT_PENDING = "bw_logout_pending";
 export const SESSION_CHANGED = "bw_session_changed";
 export const AUTH_IDENTITY_KEY = "bw_verified_identity";
+export const GRAPH_OWNER_KEY = "bw_whatsapp_auth_owner";
 export const AUTH_MODE = "bw_auth_mode";
 export type Mode = "oidc" | "legacy";
 export type ExplicitLegacyProof = { expectedUserId: string; bearer?: string };
@@ -17,8 +18,11 @@ export function invalidateAppRequestScope() { verifiedAuthority = null; return +
 export function currentAppRequestScope() { return appRequestScope; }
 export function readPublicGeneration(): string | null {
   if (typeof document === "undefined") return null;
-  const found = document.cookie.split(";").map(value => value.trim()).find(value => value.startsWith("bw_oidc_public_generation="));
-  return found?.slice("bw_oidc_public_generation=".length) ?? null;
+  const values = document.cookie.split(";").map(value => value.trim());
+  const marker = (name: string) => values.find(value => value.startsWith(name+"="))?.slice(name.length+1) ?? null;
+  // Both current login generation and the generation of the last credential
+  // write must match the tab admission. Late responses can only change the second.
+  return JSON.stringify([marker("bw_oidc_public_generation"),marker("bw_oidc_public_credential_generation")]);
 }
 export function confirmAppRequestAuthority(revision: string, identity: string, browserGeneration = readPublicGeneration()) {
   verifiedAuthority = { revision, identity, browserGeneration };
@@ -51,6 +55,10 @@ export async function identityFingerprint(mode: Mode, canonicalId: string, subje
   const bytes = new TextEncoder().encode(JSON.stringify([mode, canonicalId, subject ?? null]));
   const digest = await crypto.subtle.digest("SHA-256", bytes);
   return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
+export function graphConfigBelongsToIdentity(owner: string | null, verifiedIdentity: string | null): boolean {
+  return Boolean(owner && verifiedIdentity && owner === verifiedIdentity);
 }
 
 export function isExplicitSessionBootstrap(path: string, hasAuthorization = false): boolean {

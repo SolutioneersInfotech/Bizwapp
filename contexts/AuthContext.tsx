@@ -5,7 +5,7 @@ import { createContext, useContext, useState, useEffect, useCallback, useRef } f
 import type { AuthConfig } from "@/lib/types";
 import { setAuthToken, setWhatsAppAccessToken } from "@/lib/api";
 import { apiUrl } from "@/lib/config";
-import { AuthEpoch, AUTH_IDENTITY_KEY, AUTH_MODE, LOGOUT_PENDING, SESSION_CHANGED, canonicalUser, confirmedBrowserSignOut, confirmAppRequestAuthority, currentAppAuthority, currentAppRequestScope, identityFingerprint, readPublicGeneration, invalidateAppRequestScope, mergeVerifiedProfile, resolveAppIdentity, safeIssuerLogout, type ExplicitLegacyProof, type Mode } from "@/lib/auth-session-policy";
+import { AuthEpoch, AUTH_IDENTITY_KEY, AUTH_MODE, GRAPH_OWNER_KEY, LOGOUT_PENDING, SESSION_CHANGED, canonicalUser, confirmedBrowserSignOut, confirmAppRequestAuthority, currentAppAuthority, currentAppRequestScope, graphConfigBelongsToIdentity, identityFingerprint, readPublicGeneration, invalidateAppRequestScope, mergeVerifiedProfile, resolveAppIdentity, safeIssuerLogout, type ExplicitLegacyProof, type Mode } from "@/lib/auth-session-policy";
 import { clearWorkspaceClientCaches, setActiveWorkspaceId } from "@/lib/workspace";
 import { useToast } from "@/hooks/use-toast";
 
@@ -75,6 +75,8 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       setActiveWorkspaceId(null);
       clearWorkspaceClientCaches();
       const nextScope = invalidateAppRequestScope();
+      setWhatsAppAccessToken("");
+      setAuthConfig(null);
       setScopeEpoch(nextScope);
     }
     currentUser.current = next;
@@ -88,10 +90,36 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   const clearLegacy = useCallback(() => {
     localStorage.removeItem("token");
     localStorage.removeItem("whatsapp_auth");
+    localStorage.removeItem(GRAPH_OWNER_KEY);
     setAuthToken("");
     setWhatsAppAccessToken("");
     setAuthConfig(null);
   }, []);
+
+  const restoreOwnedGraphConfig = useCallback((identity: string) => {
+    setWhatsAppAccessToken("");
+    setAuthConfig(null);
+    const raw = localStorage.getItem("whatsapp_auth");
+    const owner = localStorage.getItem(GRAPH_OWNER_KEY);
+    if (!raw) { localStorage.removeItem(GRAPH_OWNER_KEY); return; }
+    if (!graphConfigBelongsToIdentity(owner, identity)) {
+      // Old unbound browser-only Graph credentials cannot be safely assigned to
+      // the current user. Do not touch server-side connected WhatsApp accounts.
+      localStorage.removeItem("whatsapp_auth");
+      localStorage.removeItem(GRAPH_OWNER_KEY);
+      toast({title:"Browser WhatsApp connection needs verification",description:"Reconnect browser-only credentials from Settings if needed."});
+      return;
+    }
+    try {
+      const config = JSON.parse(raw) as AuthConfig;
+      if (typeof config.accessToken !== "string" || !config.accessToken || typeof config.phoneNumberId !== "string" || typeof config.whatsappBusinessAccountId !== "string") throw new Error("Invalid browser WhatsApp config");
+      setAuthConfig(config);
+      setWhatsAppAccessToken(config.accessToken);
+    } catch {
+      localStorage.removeItem("whatsapp_auth");
+      localStorage.removeItem(GRAPH_OWNER_KEY);
+    }
+  }, [toast]);
 
   const verifySession = useCallback(async (isMounted: () => boolean = () => true, explicitLegacy?: ExplicitLegacyProof) => {
     const generation = epoch.current.begin();
@@ -123,7 +151,8 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
           if (!active()) return;
           localStorage.removeItem("token");
           setAuthToken("");
-          if (lastMode !== "oidc") clearLegacy();
+          setWhatsAppAccessToken("");
+          setAuthConfig(null);
           localStorage.setItem(AUTH_MODE, "oidc");
         },
       });
@@ -153,6 +182,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         }
         applyUser(result.user, result.mode);
         confirmAppRequestAuthority(sessionRevision, identity, browserGeneration);
+        restoreOwnedGraphConfig(identity);
         setAuthErrorCode(null);
       } else {
         applyUser(null);
@@ -175,18 +205,12 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         window.dispatchEvent(new Event("bw:app-authority-changed"));
       }
     }
-  }, [applyUser, clearLegacy]);
+  }, [applyUser, clearLegacy, restoreOwnedGraphConfig]);
 
   useEffect(() => {
     let active = true;
-    const savedAuth = localStorage.getItem("whatsapp_auth");
-    if (savedAuth) {
-      try {
-        const parsedAuth = JSON.parse(savedAuth) as AuthConfig;
-        setAuthConfig(parsedAuth);
-        if (parsedAuth.accessToken) setWhatsAppAccessToken(parsedAuth.accessToken);
-      } catch { localStorage.removeItem("whatsapp_auth"); }
-    }
+    // Browser Graph credentials are not loaded until a matching canonical
+    // identity has been verified by both BFF and backend.
     void verifySession(() => active);
     const storageChanged = (event: StorageEvent) => {
       if (event.key === null || event.key === LOGOUT_PENDING || event.key === SESSION_CHANGED || event.key === AUTH_IDENTITY_KEY || event.key === AUTH_MODE || event.key === "token") {
@@ -248,8 +272,11 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
 
   const login = async (config: AuthConfig) => {
     try {
+      const identity = localStorage.getItem(AUTH_IDENTITY_KEY);
+      if (!identity || !currentAppAuthority() || !currentUser.current) throw new Error("A verified app account is required");
       setIsLoading(true);
       setWhatsAppAccessToken(config.accessToken);
+      localStorage.setItem(GRAPH_OWNER_KEY, identity);
       localStorage.setItem("whatsapp_auth", JSON.stringify(config));
       setAuthConfig(config);
 
@@ -314,7 +341,8 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   }, [applyUser, clearLegacy, toast]);
 
   const updateConfig = (config: Partial<AuthConfig>) => {
-    if (!authConfig) return;
+    const identity = localStorage.getItem(AUTH_IDENTITY_KEY);
+    if (!authConfig || !currentAppAuthority() || !graphConfigBelongsToIdentity(localStorage.getItem(GRAPH_OWNER_KEY), identity)) return;
     const updatedConfig = { ...authConfig, ...config };
     localStorage.setItem("whatsapp_auth", JSON.stringify(updatedConfig));
     setAuthConfig(updatedConfig);
