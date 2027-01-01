@@ -55,10 +55,14 @@ export function middleware(request: NextRequest) {
   if (!hasServerSession) {
     const loginUrl = new URL("/login", request.url);
     loginUrl.searchParams.set("returnTo", path);
-    return NextResponse.redirect(loginUrl);
+    const response = NextResponse.redirect(loginUrl);
+    response.headers.set("Cache-Control", "private, no-store");
+    return response;
   }
 
-  return NextResponse.next();
+  const response = NextResponse.next();
+  response.headers.set("Cache-Control", "private, no-store");
+  return response;
 }
 
 export const config = {

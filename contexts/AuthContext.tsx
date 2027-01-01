@@ -170,7 +170,13 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     }
     void verifySession(() => active);
     const storageChanged = (event: StorageEvent) => {
-      if (event.key === null || event.key === LOGOUT_PENDING || event.key === SESSION_CHANGED || event.key === AUTH_MODE || event.key === "token") void verifySession(() => active);
+      if (event.key === null || event.key === LOGOUT_PENDING || event.key === SESSION_CHANGED || event.key === AUTH_MODE || event.key === "token") {
+        // A different tab may have changed the account or grants even if the
+        // canonical user id is unchanged. Invalidate this tab before rechecking.
+        setAuthToken("");
+        applyUser(null);
+        void verifySession(() => active);
+      }
     };
     const restored = (event: PageTransitionEvent) => {
       if (event.persisted) void verifySession(() => active);
@@ -182,7 +188,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       window.removeEventListener("storage", storageChanged);
       window.removeEventListener("pageshow", restored);
     };
-  }, [verifySession]);
+  }, [verifySession, applyUser]);
 
   const refreshSession = useCallback(() => verifySession(), [verifySession]);
 

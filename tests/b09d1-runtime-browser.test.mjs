@@ -14,8 +14,10 @@ test("B09-D1: WorkspaceContext has no hooks inside useEffect, and pricing/billin
   );
 
   // Ensure useEffect in WorkspaceContext does not contain nested useCallback/useState
-  const effectMatch = wsCtx.match(/useEffect\(\(\) => \{\s*const onDenied[\s\S]*?\}, \[refreshWorkspaces, resetClientCaches\]\);/);
+  const effectMatch = wsCtx.match(/useEffect\(\(\) => \{\s*const onDenied[\s\S]*?\}, \[refreshWorkspaces, resetClientCaches, current\]\);/);
   assert.ok(effectMatch, "Expected bw:workspace-access-denied useEffect in WorkspaceContext.tsx");
+  assert.ok(effectMatch[0].includes("if (!current()) return;"), "Late access-denied events must not affect another authenticated scope");
+  assert.ok(effectMatch[0].includes("removeEventListener"), "Access-denied listener must be removed on scope change");
   assert.ok(
     !effectMatch[0].includes("useCallback") && !effectMatch[0].includes("useState"),
     "React hooks must never be nested inside useEffect",

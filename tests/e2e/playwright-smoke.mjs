@@ -198,6 +198,10 @@ try {
   await page.getByRole("button",{name:"Retry sign-out"}).click();
   await page.waitForURL("**/login");
   assert.equal(await page.evaluate(()=>localStorage.getItem("bw_logout_pending")),null);
+  // Browser history cannot restore protected content after confirmed logout.
+  await page.goBack({waitUntil:"networkidle"});
+  await page.waitForURL("**/login**");
+  assert.equal(await page.getByRole("button",{name:"User profile menu"}).count(),0);
   await page.goto("http://localhost:3902/dashboard",{waitUntil:"networkidle"});
   await page.waitForURL("**/login**");
 
