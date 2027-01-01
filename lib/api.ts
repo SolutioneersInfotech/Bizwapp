@@ -106,12 +106,16 @@ const api = axios.create({
 
 export const setAuthToken = (token: string) => {
   if (token) {
-    api.defaults.headers.common["Authorization"] = `Bearer ${token}`;
     backendApi.defaults.headers.common["Authorization"] = `Bearer ${token}`;
   } else {
-    delete api.defaults.headers.common["Authorization"];
     delete backendApi.defaults.headers.common["Authorization"];
   }
+};
+
+/** WhatsApp Graph credentials are never used as BizWapp app credentials. */
+export const setWhatsAppAccessToken = (token: string) => {
+  if (token) api.defaults.headers.common["Authorization"] = `Bearer ${token}`;
+  else delete api.defaults.headers.common["Authorization"];
 };
 
 export const whatsappApi = {

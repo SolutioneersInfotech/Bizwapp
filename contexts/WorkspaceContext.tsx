@@ -1,7 +1,7 @@
 "use client";
 
 import type React from "react";
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, useRef } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/contexts/AuthContext";
 import { apiFetch } from "@/lib/api";
@@ -62,6 +62,11 @@ const WorkspaceContext = createContext<WorkspaceContextType | undefined>(undefin
 export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   const { isAuthenticated, isLoading: authLoading } = useAuth();
   const queryClient = useQueryClient();
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
 
   const [workspaces, setWorkspaces] = useState<WorkspaceSummary[]>([]);
   const [activeWorkspaceIdState, setActiveWorkspaceIdState] = useState<string | null>(null);
@@ -142,6 +147,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         workspaces?: WorkspaceSummary[];
       }>("/api/auth/workspaces");
 
+      if (!mounted.current) return;
       const list = Array.isArray(data?.workspaces) ? data.workspaces : [];
       setWorkspaces(list);
 
@@ -171,7 +177,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     } finally {
       setIsLoading(false);
     }
-  }, [isAuthenticated]);
+  }, [isAuthenticated, refreshWhatsAppAccounts]);
 
   useEffect(() => {
     if (authLoading) return;
@@ -202,6 +208,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         method: "POST",
         body: JSON.stringify({ workspaceId }),
       });
+      if (!mounted.current) return;
       setActiveWorkspaceId(workspaceId);
       setActiveWorkspaceIdState(workspaceId);
       resetClientCaches();
@@ -216,6 +223,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         method: "POST",
         body: JSON.stringify({ name }),
       });
+      if (!mounted.current) return res.workspace;
       setActiveWorkspaceId(res.workspace.id);
       setActiveWorkspaceIdState(res.workspace.id);
       resetClientCaches();

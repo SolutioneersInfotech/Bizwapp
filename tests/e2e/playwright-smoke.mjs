@@ -38,6 +38,9 @@ const mockCatalog = {
   messagingPolicy: { noMarkup: true, directProviderBilling: true, compulsoryWallet: false, gstRateBps: 1800 },
 };
 
+let refuseLogout = false;
+let profileDenied = false;
+const profileRequests = [];
 const apiServer = http.createServer((req, res) => {
   res.setHeader("Access-Control-Allow-Origin", req.headers.origin || "http://localhost:3902");
   res.setHeader("Access-Control-Allow-Credentials", "true");
@@ -54,7 +57,18 @@ const apiServer = http.createServer((req, res) => {
     res.setHeader("Set-Cookie", "token=ci_jwt; Path=/; HttpOnly; SameSite=Lax");
     return res.end(JSON.stringify({ success: true, token: "ci_jwt", user: { id: "u1", email: "ci@bizwapp.test", firstName: "CI", lastName: "Owner" } }));
   }
-  if (url.includes("/api/auth/me")) return res.end(JSON.stringify({ success: true, user: { id: "u1", email: "ci@bizwapp.test", firstName: "CI", lastName: "Owner" } }));
+  if (url.includes("/api/auth/logout")) {
+    if (refuseLogout) { res.writeHead(403); return res.end(JSON.stringify({success:false})); }
+    res.setHeader("Set-Cookie", "token=; Path=/; HttpOnly; Max-Age=0; SameSite=Lax");
+    return res.end(JSON.stringify({success:true}));
+  }
+  if (url.includes("/api/auth/me")) {
+    profileRequests.push(req.headers.authorization || null);
+    if (profileDenied) { res.writeHead(403); return res.end(JSON.stringify({code:"workspace_access_denied"})); }
+    const authenticated = req.headers.authorization === "Bearer ci_jwt" || /(?:^|; )token=ci_jwt(?:;|$)/.test(req.headers.cookie || "");
+    if (!authenticated) { res.writeHead(401); return res.end(JSON.stringify({code:"unauthorized"})); }
+    return res.end(JSON.stringify({ success: true, user: { id: "u1", email: "ci@bizwapp.test", firstName: "CI", lastName: "Owner" } }));
+  }
   if (url.endsWith("/workspaces")) return res.end(JSON.stringify({ success: true, workspaces: [{ id: "ws1", _id: "ws1", name: "CI WS", role: "owner", status: "active" }], activeWorkspaceId: "ws1" }));
   if (url.includes("/permissions")) return res.end(JSON.stringify({ success: true, permissions: ["workspace:manage", "team:read", "contacts:read", "conversations:read", "campaigns:read", "automation:read", "reports:read"] }));
   if (url.includes("/subscription")) return res.end(JSON.stringify({ success: true, data: { subscription: { _id: "sub1", workspaceId: "ws1", planCode: "growth", planVersion: 1, status: "trialing", trialEndsAt: new Date(Date.now() + 86400000).toISOString(), currentPeriodStart: new Date().toISOString(), currentPeriodEnd: new Date(Date.now() + 86400000).toISOString(), cancelAtPeriodEnd: false, grandfathered: false, enforcementOverride: "inherit", billingProvider: "none" }, plan: mockCatalog.plans[1], limits: mockCatalog.plans[1].limits, features: mockCatalog.plans[1].features, inactiveStatus: false, enforced: false, readOnlyExportAllowed: true, usage: { periodKey: "2026-12", resources: { contacts: 10, teamMembers: 1, messagingAccounts: 1, activeWorkflows: 0 }, metrics: { messages_sent: 0, campaign_dispatches: 0, workflow_runs: 0, api_calls: 0 } } } }));
@@ -116,6 +130,41 @@ try {
   await page.waitForSelector("text=BZW-202612-0001");
   await page.click("text=Select Growth");
   await page.waitForSelector("text=Total Payable:");
+
+  // A stale legacy bearer must not accompany the verified cookie authority.
+  await page.route("**/api/oidc/session", route => route.fulfill({ status:200, contentType:"application/json", body:JSON.stringify({authenticated:true,user:{id:"issuer-display",email:"ci@bizwapp.test"}}) }));
+  await page.evaluate(()=>localStorage.setItem("token","old-account-token"));
+  profileRequests.length = 0;
+  await page.reload({waitUntil:"networkidle"});
+  await page.waitForSelector("text=Current Plan: Growth");
+  assert.ok(profileRequests.length > 0);
+  assert.ok(profileRequests.every(value=>value === null));
+  assert.equal(await page.evaluate(()=>localStorage.getItem("token")),null);
+  profileDenied=true;
+  await page.reload({waitUntil:"networkidle"});
+  await page.waitForSelector("text=Account access could not be verified");
+  assert.equal(await page.locator("text=Current Plan: Growth").count(),0);
+  profileDenied=false;
+  await page.unroute("**/api/oidc/session");
+  // Fresh legacy login still works; explicit logout remains in charge of navigation.
+  await page.goto("http://localhost:3902/login",{waitUntil:"networkidle"});
+  await page.fill('input[placeholder="name@company.com"]', "ci@bizwapp.test");
+  await page.fill('input[type="password"]', "Password!123");
+  await page.click('button[type="submit"]');
+  await page.waitForURL("**/dashboard");
+  await page.getByRole("button",{name:"User profile menu"}).click();
+  refuseLogout=true;
+  await page.getByRole("menuitem",{name:"Sign Out"}).click();
+  await page.waitForSelector("text=Sign-out not confirmed");
+  assert.equal(await page.evaluate(()=>localStorage.getItem("bw_logout_pending")),"1");
+  await page.reload({waitUntil:"networkidle"});
+  await page.waitForSelector("text=Sign-out not confirmed");
+  refuseLogout=false;
+  await page.getByRole("button",{name:"Retry sign-out"}).click();
+  await page.waitForURL("**/login");
+  assert.equal(await page.evaluate(()=>localStorage.getItem("bw_logout_pending")),null);
+  await page.goto("http://localhost:3902/dashboard",{waitUntil:"networkidle"});
+  await page.waitForURL("**/login**");
 
   assert.deepEqual(runtimeErrors, [], `Runtime/hydration errors: ${runtimeErrors.join("; ")}`);
   assert.deepEqual(serverErrors, [], `HTTP 5xx errors: ${serverErrors.join("; ")}`);

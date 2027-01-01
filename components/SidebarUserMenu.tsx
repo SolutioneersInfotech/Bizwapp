@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import {
   Building2,
   Check,
@@ -48,7 +47,6 @@ interface SidebarUserMenuProps {
 }
 
 export function SidebarUserMenu({ onNavigate }: SidebarUserMenuProps) {
-  const router = useRouter();
   const { user, isLoading: authLoading, logout } = useAuth();
   const { workspaces, activeWorkspace, activeRole, switchWorkspace } = useWorkspace();
   const { theme, setTheme } = useTheme();
@@ -134,9 +132,6 @@ export function SidebarUserMenu({ onNavigate }: SidebarUserMenuProps) {
     try {
       await logout();
       onNavigate?.();
-      if (typeof window !== "undefined" && window.location.pathname !== "/login") {
-        router.push("/login");
-      }
     } finally {
       setSigningOut(false);
     }

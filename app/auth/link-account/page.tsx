@@ -13,12 +13,13 @@ import { mapAuthErrorParam } from "@/lib/auth-providers";
 
 function LinkAccountInner() {
   const router = useRouter();
-  const { setSession, refreshSession } = useAuth();
+  const { refreshSession, authErrorCode, isLoading: sessionLoading } = useAuth();
   const { toast } = useToast();
 
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
   const [legacyReady, setLegacyReady] = useState(false);
+  const [legacyProof, setLegacyProof] = useState<string | null>(null);
   const [oidcReady, setOidcReady] = useState(false);
   const [oidcEmail, setOidcEmail] = useState<string>("");
   const [isLoggingIn, setIsLoggingIn] = useState(false);
@@ -55,7 +56,7 @@ function LinkAccountInner() {
 
   const handleLegacySignIn = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (isLoggingIn) return;
+    if (isLoggingIn || sessionLoading || authErrorCode === "sign_out_unconfirmed") return;
     setError("");
     setIsLoggingIn(true);
     try {
@@ -63,7 +64,10 @@ function LinkAccountInner() {
         method: "POST",
         body: JSON.stringify({ identifier: identifier.trim(), password, rememberMe: false }),
       });
-      setSession(res.user, res.token);
+      // Only this explicit linking flow may use both identities. Never install the
+      // legacy proof as a global app session while a verified issuer session exists.
+      if (!res.token) throw new Error("Existing account verification was incomplete.");
+      setLegacyProof(res.token);
       setLegacyReady(true);
       toast({
         title: "Existing account verified",
@@ -77,29 +81,33 @@ function LinkAccountInner() {
   };
 
   const handleLinkAccounts = async () => {
-    if (isLinking) return;
+    if (isLinking || !legacyProof || sessionLoading || authErrorCode === "sign_out_unconfirmed") return;
     setError("");
     setIsLinking(true);
     try {
       const csrfData = await apiFetch<{ csrfToken: string }>("/api/auth/csrf-token", {
         method: "GET",
+        headers: { Authorization: `Bearer ${legacyProof}` },
       });
       await apiFetch("/api/auth/link-oidc", {
         method: "POST",
         headers: {
           "x-csrf-token": csrfData.csrfToken,
+          Authorization: `Bearer ${legacyProof}`,
         },
       });
+      setLegacyProof(null);
       await refreshSession();
       toast({
         title: "Accounts linked",
         description: "Your Solutioneers login is now linked to your BizWapp account.",
       });
-      router.push("/dashboard");
+      router.replace("/dashboard");
     } catch (err: any) {
       const code = err?.code as string | undefined;
       if (code === "reauth_required") {
         setLegacyReady(false);
+        setLegacyProof(null);
       } else if (code === "oidc_reauth_required" || code === "link_token_replayed") {
         setOidcReady(false);
       }
@@ -172,7 +180,7 @@ function LinkAccountInner() {
               />
               <button
                 type="submit"
-                disabled={isLoggingIn}
+                disabled={isLoggingIn || sessionLoading || authErrorCode === "sign_out_unconfirmed"}
                 className="w-full inline-flex items-center justify-center gap-2 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-4 py-2.5 text-sm font-semibold text-[#0F172A] hover:bg-[#E2E8F0]/50 disabled:opacity-60"
               >
                 {isLoggingIn && <Loader2 className="h-4 w-4 animate-spin" />}
@@ -199,7 +207,7 @@ function LinkAccountInner() {
         <button
           type="button"
           onClick={handleLinkAccounts}
-          disabled={!legacyReady || !oidcReady || isLinking}
+          disabled={!legacyReady || !legacyProof || !oidcReady || isLinking || sessionLoading || authErrorCode === "sign_out_unconfirmed"}
           className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#00875A] px-5 py-3 text-sm font-semibold text-white shadow-sm hover:bg-[#064E3B] disabled:opacity-50 transition-colors"
         >
           {isLinking ? <Loader2 className="h-4 w-4 animate-spin" /> : <Link2 className="h-4 w-4" />}

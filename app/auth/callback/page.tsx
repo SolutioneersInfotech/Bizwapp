@@ -35,7 +35,7 @@ function AuthCallbackInner() {
     })
       .then((data) => {
         setSession(data.user, token);
-        router.push("/dashboard");
+        router.replace("/dashboard");
       })
       .catch(() => {
         setError("Authentication failed. Please sign in again.");
