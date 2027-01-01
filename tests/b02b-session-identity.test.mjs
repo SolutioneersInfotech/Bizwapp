@@ -58,6 +58,8 @@ test("logout requires both cookie authorities to be anonymous",()=>{
 
 test("canonical identities and return paths are sanitized",()=>{
   assert.deepEqual(canonicalUser(profile.body.user),{id:"canonical",email:"ci@example.test"});
+  assert.deepEqual(canonicalUser({...profile.body.user,profileBio:"Retained bio",language:"fr",timeFormat:"24h",timezone:"Asia/Kolkata"}),{id:"canonical",email:"ci@example.test",profileBio:"Retained bio",language:"fr",timeFormat:"24h",timezone:"Asia/Kolkata"});
+  assert.equal(canonicalUser({...profile.body.user,profileBio:""}).profileBio,"");
   for(const path of ["https://evil.test","//evil.test","/\\evil.test","/%2Fevil","/a/..//evil","/api/oidc/logout", "/\n/evil"]) assert.equal(safeAppReturnTo(path),"/dashboard");
   assert.equal(safeAppReturnTo("/settings?tab=profile"),"/settings?tab=profile");
   assert.equal(safeIssuerLogout("https://evil.test/oauth/session/end"),null);

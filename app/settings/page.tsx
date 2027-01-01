@@ -96,6 +96,8 @@ function SettingsPageInner() {
     profileBio: "",
   });
 
+  const [profileBioEdited, setProfileBioEdited] = useState(false);
+
   // Appearance settings
   const [language, setLanguage] = useState("en");
   const [timeFormat, setTimeFormat] = useState("12h");
@@ -120,8 +122,11 @@ function SettingsPageInner() {
           prev.fullName,
         email: authUser.email || prev.email,
         phone: authUser.phone || prev.phone,
-        profileBio: (authUser as any).profileBio || prev.profileBio,
+        profileBio: authUser.profileBio ?? prev.profileBio,
       }));
+      setProfileBioEdited(false);
+      if (authUser.language) setLanguage(authUser.language);
+      if (authUser.timeFormat) setTimeFormat(authUser.timeFormat);
     }
   }, [authUser]);
 
@@ -144,6 +149,7 @@ function SettingsPageInner() {
     e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>,
   ) => {
     const { name, value } = e.target;
+    if (name === "profileBio") setProfileBioEdited(true);
     setUser((prev) => ({
       ...prev,
       [name]: value,
@@ -171,7 +177,9 @@ function SettingsPageInner() {
           firstName,
           lastName,
           phone: user.phone,
-          profileBio: user.profileBio,
+          // Unchanged or unavailable biography must never be overwritten by
+          // a name/phone edit; an intentional clear is still submitted.
+          ...(profileBioEdited ? { profileBio: user.profileBio } : {}),
         }),
       });
       if (res?.user) {

@@ -18,6 +18,10 @@ export interface AppUser {
   avatar?: string;
   authProvider?: string;
   authServiceSubLinked?: boolean;
+  profileBio?: string;
+  language?: string;
+  timeFormat?: "12h" | "24h";
+  timezone?: string;
 }
 
 interface AuthContextType {

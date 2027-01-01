@@ -24,6 +24,7 @@ export function getConfirmedLegacyBearer(
 export interface AppIdentity {
   id: string; email: string; firstName?: string; lastName?: string;
   phone?: string; avatar?: string; authProvider?: string; authServiceSubLinked?: boolean;
+  profileBio?: string; language?: string; timeFormat?: "12h" | "24h"; timezone?: string;
 }
 type Reply = { status: number; body?: unknown };
 type Outcome =
@@ -40,9 +41,10 @@ export function canonicalUser(value: unknown): AppIdentity | null {
   const v = record(value);
   if (typeof v.id !== "string" || !v.id || typeof v.email !== "string" || !v.email) return null;
   const user: AppIdentity = { id: v.id, email: v.email };
-  for (const key of ["firstName", "lastName", "phone", "avatar", "authProvider"] as const) {
+  for (const key of ["firstName", "lastName", "phone", "avatar", "authProvider", "profileBio", "language", "timezone"] as const) {
     if (typeof v[key] === "string") user[key] = v[key] as string;
   }
+  if (v.timeFormat === "12h" || v.timeFormat === "24h") user.timeFormat = v.timeFormat;
   if (typeof v.authServiceSubLinked === "boolean") user.authServiceSubLinked = v.authServiceSubLinked;
   return user;
 }
