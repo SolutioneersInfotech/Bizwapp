@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { AuthEpoch, AUTH_MODE, LOGOUT_PENDING, confirmLegacyBearer, getConfirmedLegacyBearer, invalidateAppRequestScope, currentAppRequestScope, canonicalUser, confirmedBrowserSignOut, resolveAppIdentity, safeAppReturnTo, safeIssuerLogout } from "../lib/auth-session-policy.ts";
+import { AuthEpoch, AUTH_MODE, LOGOUT_PENDING, confirmLegacyBearer, getConfirmedLegacyBearer, invalidateAppRequestScope, currentAppRequestScope, canonicalUser, mergeVerifiedProfile, confirmedBrowserSignOut, resolveAppIdentity, safeAppReturnTo, safeIssuerLogout } from "../lib/auth-session-policy.ts";
 
 const anon = {status:200,body:{authenticated:false}};
 const oidc = {status:200,body:{authenticated:true,user:{id:"issuer-display",email:"ci@example.test"}}};
@@ -114,4 +114,13 @@ test("OIDC cookie and backend canonical profile must prove the same exact issuer
   let called=false;
   const missingSubject=await resolveAppIdentity(deps({readOidc:async()=>({status:200,body:{authenticated:true,user:{email:"ci@example.test"}}}),readProfile:async()=>{called=true;return profile;}}));
   assert.deepEqual(missingSubject,{kind:"blocked",code:"session_authority_mismatch"});assert.equal(called,false);
+});
+
+test("profile-only update preserves authority and exact current subject while allowing explicit bio clear",()=>{
+  const current={id:"canonical",email:"ci@example.test",authProvider:"local",authServiceSubLinked:false,profileBio:"Saved"};
+  const returned={id:"canonical",email:"ci@example.test",firstName:"Updated",profileBio:"",authProvider:"oidc",authServiceSubLinked:true,access_token:"forbidden"};
+  assert.deepEqual(mergeVerifiedProfile(current,returned),{...current,firstName:"Updated",profileBio:""});
+  assert.equal(mergeVerifiedProfile(current,{...returned,id:"other"}),null);
+  assert.equal(mergeVerifiedProfile(current,{...returned,email:"other@example.test"}),null);
+  assert.deepEqual(mergeVerifiedProfile(current,{id:current.id,email:current.email,firstName:"Updated"}),{...current,firstName:"Updated"});
 });

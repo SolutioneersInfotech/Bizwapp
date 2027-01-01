@@ -69,7 +69,7 @@ interface SecuritySummary {
 
 function SettingsPageInner() {
   const searchParams = useSearchParams();
-  const { user: authUser, refreshSession, logout } = useAuth();
+  const { user: authUser, updateOwnProfile, scopeEpoch, logout } = useAuth();
   const { activeWorkspace, activeRole } = useWorkspace();
   const { toast } = useToast();
   const { theme, setTheme } = useTheme();
@@ -124,7 +124,6 @@ function SettingsPageInner() {
         phone: authUser.phone || prev.phone,
         profileBio: authUser.profileBio ?? prev.profileBio,
       }));
-      setProfileBioEdited(false);
       if (authUser.language) setLanguage(authUser.language);
       if (authUser.timeFormat) setTimeFormat(authUser.timeFormat);
     }
@@ -182,11 +181,11 @@ function SettingsPageInner() {
           ...(profileBioEdited ? { profileBio: user.profileBio } : {}),
         }),
       });
-      if (res?.user) {
-        // This is a profile edit, not a fresh authentication. Preserve the
-        // existing authority and re-read its canonical profile.
-        await refreshSession();
-      }
+      // A profile PATCH cannot replace the signed-in identity or credentials.
+      // If the account changed in flight, ignore the stale response.
+      if (!res?.user) throw new Error("Profile response could not be verified. Refresh before retrying.");
+      if (!updateOwnProfile(res.user, scopeEpoch)) return;
+      setProfileBioEdited(false);
       toast({
         title: "Profile Updated",
         description: "Your profile has been saved to your account.",
@@ -305,6 +304,7 @@ function SettingsPageInner() {
                 <Input
                   id="fullName"
                   name="fullName"
+                  disabled={isLoading}
                   value={user.fullName}
                   onChange={handleChange}
                 />
@@ -323,6 +323,7 @@ function SettingsPageInner() {
                 <Input
                   id="phone"
                   name="phone"
+                  disabled={isLoading}
                   value={user.phone}
                   onChange={handleChange}
                   placeholder="+1 555 0100"
@@ -334,6 +335,7 @@ function SettingsPageInner() {
                 <Textarea
                   id="bio"
                   name="profileBio"
+                  disabled={isLoading}
                   value={user.profileBio}
                   onChange={handleChange}
                   rows={3}

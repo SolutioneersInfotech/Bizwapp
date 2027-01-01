@@ -5,7 +5,7 @@ import { createContext, useContext, useState, useEffect, useCallback, useRef } f
 import type { AuthConfig } from "@/lib/types";
 import { setAuthToken, setWhatsAppAccessToken } from "@/lib/api";
 import { apiUrl } from "@/lib/config";
-import { AuthEpoch, AUTH_MODE, LOGOUT_PENDING, SESSION_CHANGED, canonicalUser, confirmedBrowserSignOut, currentAppRequestScope, invalidateAppRequestScope, resolveAppIdentity, safeIssuerLogout, type ExplicitLegacyProof, type Mode } from "@/lib/auth-session-policy";
+import { AuthEpoch, AUTH_MODE, LOGOUT_PENDING, SESSION_CHANGED, canonicalUser, confirmedBrowserSignOut, currentAppRequestScope, invalidateAppRequestScope, mergeVerifiedProfile, resolveAppIdentity, safeIssuerLogout, type ExplicitLegacyProof, type Mode } from "@/lib/auth-session-policy";
 import { clearWorkspaceClientCaches, setActiveWorkspaceId } from "@/lib/workspace";
 import { useToast } from "@/hooks/use-toast";
 
@@ -34,6 +34,7 @@ interface AuthContextType {
   login: (config: AuthConfig) => Promise<void>;
   setSession: (user: AppUser, token?: string) => void;
   refreshSession: () => Promise<void>;
+  updateOwnProfile: (profile: unknown, expectedScope: number) => boolean;
   logout: () => Promise<void>;
   updateConfig: (config: Partial<AuthConfig>) => void;
 }
@@ -209,6 +210,17 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     void verifySession(() => true, { expectedUserId: verified.id, bearer: token });
   }, [applyUser, clearLegacy, verifySession]);
 
+  const updateOwnProfile = useCallback((profile: unknown, expectedScope: number): boolean => {
+    if (closingSession.current || localStorage.getItem(LOGOUT_PENDING) === "1" ||
+        currentAppRequestScope() !== expectedScope || !currentUser.current || !currentMode.current) return false;
+    const next = mergeVerifiedProfile(currentUser.current, profile);
+    if (!next) return false;
+    // The server authenticated the profile PATCH. A same-scope display edit
+    // never starts a new session, writes a bearer, or re-grants permissions.
+    applyUser(next, currentMode.current);
+    return true;
+  }, [applyUser]);
+
   const login = async (config: AuthConfig) => {
     try {
       setIsLoading(true);
@@ -297,6 +309,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         login,
         setSession,
         refreshSession,
+        updateOwnProfile,
         logout,
         updateConfig,
       }}

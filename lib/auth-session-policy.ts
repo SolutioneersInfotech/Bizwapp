@@ -48,6 +48,19 @@ export function canonicalUser(value: unknown): AppIdentity | null {
   if (typeof v.authServiceSubLinked === "boolean") user.authServiceSubLinked = v.authServiceSubLinked;
   return user;
 }
+// An authenticated profile PATCH may change display fields, not identity or
+// authority. Keep the verified current account and its linked-provider proof.
+export function mergeVerifiedProfile(current: AppIdentity, returned: unknown): AppIdentity | null {
+  const profile = canonicalUser(returned);
+  if (!profile || profile.id !== current.id || profile.email !== current.email) return null;
+  const next = { ...current };
+  for (const key of ["firstName", "lastName", "phone", "avatar", "profileBio", "language", "timezone"] as const) {
+    if (profile[key] !== undefined) next[key] = profile[key];
+  }
+  if (profile.timeFormat !== undefined) next.timeFormat = profile.timeFormat;
+  return next;
+}
+
 function profileOutcome(reply: Reply, mode: Mode, bearer: boolean, expectedSubject?: string): Outcome {
   if (reply.status === 200) {
     const body = record(reply.body);
