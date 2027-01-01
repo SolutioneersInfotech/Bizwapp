@@ -394,21 +394,64 @@ try {
   const getSession=()=>realContext.request.get(appBase+"/api/oidc/session");
   const assertReadNoCookieWrite=response=>assert.equal(response.headersArray().filter(h=>h.name.toLowerCase()==="set-cookie").length,0);
   const signOut=()=>realContext.request.post(appBase+"/api/oidc/logout",{headers:{Origin:appBase}});
-  const getLogin=()=>realContext.request.get(appBase+"/api/oidc/login?idp=google",{maxRedirects:0});
+  const getLogin=()=>realContext.request.post(appBase+"/api/oidc/login?idp=google",{maxRedirects:0,headers:{Origin:appBase,"Sec-Fetch-Site":"same-origin"}});
   const beginCallback=async()=>{
-    const loginResponse=await getLogin();assert.equal(loginResponse.status(),302);
+    const loginResponse=await getLogin();assert.equal(loginResponse.status(),303);
     const provider=await realContext.request.get(loginResponse.headers().location,{maxRedirects:0});assert.equal(provider.status(),302);
     return provider.headers().location;
   };
+  const submitSameOriginLogin=async(page)=>{
+    await page.goto(appBase+"/login",{waitUntil:"domcontentloaded"});
+    await page.evaluate(()=>{
+      const form=document.createElement("form");form.method="POST";form.action="/api/oidc/login?idp=google";document.body.appendChild(form);form.submit();
+    });
+  };
   const explicitLogin=async(page,subject)=>{
     nextOidcSubject=subject;
-    await page.goto(appBase+"/api/oidc/login?idp=google",{waitUntil:"networkidle"});
+    await page.goto(appBase+"/login",{waitUntil:"networkidle"});
+    await page.getByRole("button",{name:"Continue with Google"}).click();
     await page.waitForURL("**/dashboard");
     await page.getByRole("button",{name:"User profile menu"}).waitFor();
   };
   const firstCallback=await beginCallback();
   assert.equal((await realContext.request.get(firstCallback,{maxRedirects:0})).status(),302);
   assert.equal((await (await getSession()).json()).user.id,"ci-oidc-alpha");
+
+
+  // Actual top-level cross-site navigation and cross-site forms cannot advance
+  // the login generation. The existing Alpha session survives untouched.
+  const protectedCookies=await realContext.cookies();
+  const external=await realContext.newPage();
+  try {
+    await external.goto(issuerBase+"/");
+    await external.evaluate(target=>{
+      const a=document.createElement("a");a.href=target;a.textContent="External link";document.body.appendChild(a);
+    },appBase+"/api/oidc/login?idp=google");
+    const forced=external.waitForResponse(r=>r.url()===appBase+"/api/oidc/login?idp=google");
+    await external.getByText("External link",{exact:true}).click();
+    const forcedResponse=await forced;
+    assert.equal(forcedResponse.status(),303);
+    assert.equal((await forcedResponse.headerValues("set-cookie")).length,0);
+    await external.goto(issuerBase+"/");
+    await external.evaluate(target=>{
+      const form=document.createElement("form");form.method="post";form.action=target;
+      const button=document.createElement("button");button.type="submit";button.textContent="External submit";form.appendChild(button);document.body.appendChild(form);
+    },appBase+"/api/oidc/login?idp=google");
+    const crossPost=external.waitForResponse(r=>r.url()===appBase+"/api/oidc/login?idp=google"&&r.request().method()==="POST");
+    await external.getByRole("button",{name:"External submit"}).click();
+    const denied=await crossPost;
+    assert.equal(denied.status(),403);
+    assert.equal((await denied.headerValues("set-cookie")).length,0);
+    const noOrigin=await realContext.request.post(appBase+"/api/oidc/login?idp=google",{maxRedirects:0});
+    assert.equal(noOrigin.status(),403);
+    assertReadNoCookieWrite(noOrigin);
+    const currentCookies=await realContext.cookies();
+    for(const name of ["sol_access_token","sol_refresh_token","sol_id_token","bw_oidc_session_binding","bw_oidc_public_generation","bw_oidc_public_credential_generation","bw_oidc_login_generation"]){
+      assert.equal(currentCookies.find(c=>c.name===name)?.value,protectedCookies.find(c=>c.name===name)?.value);
+    }
+    assert.equal((await (await getSession()).json()).user.id,"ci-oidc-alpha");
+    console.log("CI_OIDC_CROSS_SITE_LOGIN_DENIED_PASS");
+  } finally { await external.close(); }
 
   // Remove access only so actual BFF refresh is initiated. Hold token issuance
   // until *after* a second request's logout proof, then release the late response.
@@ -579,7 +622,7 @@ try {
   const betaGate=new Promise(resolve=>{betaRelease=resolve;});
   heldBetaProfile={started:betaStarted,gate:betaGate,release:betaRelease};
   nextOidcSubject="ci-oidc-beta";
-  await second.goto(appBase+"/api/oidc/login?idp=google",{waitUntil:"domcontentloaded"});
+  await submitSameOriginLogin(second);
   await boundedArrival(betaArrival,"Held beta profile");
   assert.equal(await realPage.evaluate(()=>localStorage.getItem("bw_session_changed")),alphaRev);
   const priorAttempts=profileAttempts;

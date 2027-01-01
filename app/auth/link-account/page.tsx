@@ -144,12 +144,11 @@ function LinkAccountInner() {
           ) : (
             <div className="flex items-center justify-between gap-2">
               <span>Sign in with Solutioneers (within the last 15 minutes).</span>
-              <a
-                href="/api/oidc/login?idp=facebook&returnTo=/auth/link-account"
-                className="shrink-0 rounded-lg bg-[#00875A] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#064E3B]"
-              >
-                Verify OIDC
-              </a>
+              <form method="post" action="/api/oidc/login?idp=facebook&returnTo=/auth/link-account">
+                <button type="submit" className="shrink-0 rounded-lg bg-[#00875A] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#064E3B]">
+                  Verify OIDC
+                </button>
+              </form>
             </div>
           )}
         </div>

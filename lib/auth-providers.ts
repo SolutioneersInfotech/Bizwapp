@@ -46,7 +46,14 @@ export function startSocialAuth(
     const url = new URL("/api/oidc/login", window.location.origin);
     url.searchParams.set("idp", provider);
     if (returnTo) url.searchParams.set("returnTo", returnTo);
-    window.location.assign(url.toString());
+    // A same-origin POST is the explicit app action. A forced GET cannot
+    // advance the independent login generation or invalidate another tab.
+    const form=document.createElement("form");
+    form.method="POST";
+    form.action=url.toString();
+    form.hidden=true;
+    document.body.appendChild(form);
+    form.submit();
     return;
   }
   if (provider === "google" && discovery.legacyGoogle && beginDirectGoogleIntent()) {

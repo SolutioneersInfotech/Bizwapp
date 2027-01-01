@@ -37,10 +37,22 @@ async function configuredProviders(issuer: string): Promise<string[]> {
   }
 }
 
-export async function GET(req: NextRequest) {
+// GET is inert even on top-level cross-site navigation with Lax cookies.
+export function GET(req: NextRequest) {
+  return NextResponse.redirect(new URL("/login",req.nextUrl.origin), {status:303,headers:{"Cache-Control":"no-store"}});
+}
+
+export async function POST(req: NextRequest) {
+  // Origin is required; Fetch Metadata additionally rejects alternate origins
+  // when present. Browser forms cannot set these headers cross-origin.
+  const origin=req.headers.get("origin");
+  const site=req.headers.get("sec-fetch-site");
+  if(origin!==req.nextUrl.origin || (site!==null && site!=="same-origin")) {
+    return NextResponse.json({error:"invalid_origin"},{status:403,headers:{"Cache-Control":"no-store"}});
+  }
   const c = oidcConfig();
   const fail = (code: string) =>
-    NextResponse.redirect(new URL(`/login?error=${code}`, req.nextUrl.origin));
+    NextResponse.redirect(new URL(`/login?error=${code}`, req.nextUrl.origin), {status:303,headers:{"Cache-Control":"no-store"}});
 
   if (!isOidcConfigured()) return fail("provider_unavailable");
   const fence = readLogoutFence(req.cookies.get(LOGOUT_FENCE_COOKIE)?.value);
@@ -76,7 +88,7 @@ export async function GET(req: NextRequest) {
   url.searchParams.set("resource", c.audience);
   if (idp) url.searchParams.set("idp_hint", idp);
 
-  const res = NextResponse.redirect(url.toString(), 302);
+  const res = NextResponse.redirect(url.toString(), {status:303,headers:{"Cache-Control":"no-store"}});
   res.cookies.set(LOGIN_GENERATION_COOKIE, generationCookie, sessionCookieOptions(LOGOUT_FENCE_MAX_AGE));
   // Non-secret notice only: a previous browser tab can stop before its next
   // request, even while this new callback is still pending.
