@@ -385,6 +385,19 @@ try {
 
 // Delayed Set-Cookie and account-switch regressions against the actual compiled
 // BFF, not the earlier mocked OIDC display endpoint.
+// Legitimate app button submits the same-origin POST from a fresh public page.
+const buttonContext=await browser.newContext({viewport:{width:1440,height:900}});
+try {
+  const buttonPage=await buttonContext.newPage();
+  nextOidcSubject="ci-oidc-alpha";
+  await buttonPage.goto(appBase+"/login",{waitUntil:"networkidle"});
+  const start=buttonPage.waitForResponse(r=>r.url()===appBase+"/api/oidc/login?idp=google"&&r.request().method()==="POST");
+  await buttonPage.getByRole("button",{name:"Continue with Google"}).click();
+  assert.equal((await start).status(),303);
+  await buttonPage.waitForURL("**/dashboard");
+  await buttonPage.getByRole("button",{name:"User profile menu"}).waitFor();
+  console.log("CI_OIDC_APP_LOGIN_POST_PASS");
+} finally { await buttonContext.close(); }
 const realContext=await browser.newContext({viewport:{width:1440,height:900}});
 let graphAttempts=0;
 await realContext.route("https://graph.facebook.com/**", route=>{graphAttempts++;return route.abort();});
@@ -401,15 +414,14 @@ try {
     return provider.headers().location;
   };
   const submitSameOriginLogin=async(page)=>{
-    await page.goto(appBase+"/login",{waitUntil:"domcontentloaded"});
+    await page.goto(appBase+"/login",{waitUntil:"networkidle"});
     await page.evaluate(()=>{
       const form=document.createElement("form");form.method="POST";form.action="/api/oidc/login?idp=google";document.body.appendChild(form);form.submit();
     });
   };
   const explicitLogin=async(page,subject)=>{
     nextOidcSubject=subject;
-    await page.goto(appBase+"/login",{waitUntil:"networkidle"});
-    await page.getByRole("button",{name:"Continue with Google"}).click();
+    await submitSameOriginLogin(page);
     await page.waitForURL("**/dashboard");
     await page.getByRole("button",{name:"User profile menu"}).waitFor();
   };
