@@ -69,7 +69,7 @@ interface SecuritySummary {
 
 function SettingsPageInner() {
   const searchParams = useSearchParams();
-  const { user: authUser, setSession, logout } = useAuth();
+  const { user: authUser, updateOwnProfile, scopeEpoch, logout } = useAuth();
   const { activeWorkspace, activeRole } = useWorkspace();
   const { toast } = useToast();
   const { theme, setTheme } = useTheme();
@@ -96,6 +96,8 @@ function SettingsPageInner() {
     profileBio: "",
   });
 
+  const [profileBioEdited, setProfileBioEdited] = useState(false);
+
   // Appearance settings
   const [language, setLanguage] = useState("en");
   const [timeFormat, setTimeFormat] = useState("12h");
@@ -120,8 +122,10 @@ function SettingsPageInner() {
           prev.fullName,
         email: authUser.email || prev.email,
         phone: authUser.phone || prev.phone,
-        profileBio: (authUser as any).profileBio || prev.profileBio,
+        profileBio: authUser.profileBio ?? prev.profileBio,
       }));
+      if (authUser.language) setLanguage(authUser.language);
+      if (authUser.timeFormat) setTimeFormat(authUser.timeFormat);
     }
   }, [authUser]);
 
@@ -144,6 +148,7 @@ function SettingsPageInner() {
     e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>,
   ) => {
     const { name, value } = e.target;
+    if (name === "profileBio") setProfileBioEdited(true);
     setUser((prev) => ({
       ...prev,
       [name]: value,
@@ -171,12 +176,16 @@ function SettingsPageInner() {
           firstName,
           lastName,
           phone: user.phone,
-          profileBio: user.profileBio,
+          // Unchanged or unavailable biography must never be overwritten by
+          // a name/phone edit; an intentional clear is still submitted.
+          ...(profileBioEdited ? { profileBio: user.profileBio } : {}),
         }),
       });
-      if (res?.user) {
-        setSession(res.user);
-      }
+      // A profile PATCH cannot replace the signed-in identity or credentials.
+      // If the account changed in flight, ignore the stale response.
+      if (!res?.user) throw new Error("Profile response could not be verified. Refresh before retrying.");
+      if (!updateOwnProfile(res.user, scopeEpoch)) return;
+      setProfileBioEdited(false);
       toast({
         title: "Profile Updated",
         description: "Your profile has been saved to your account.",
@@ -242,7 +251,6 @@ function SettingsPageInner() {
 
   const handleLogout = async () => {
     await logout();
-    window.location.href = "/login";
   };
 
   return (
@@ -296,6 +304,7 @@ function SettingsPageInner() {
                 <Input
                   id="fullName"
                   name="fullName"
+                  disabled={isLoading}
                   value={user.fullName}
                   onChange={handleChange}
                 />
@@ -314,6 +323,7 @@ function SettingsPageInner() {
                 <Input
                   id="phone"
                   name="phone"
+                  disabled={isLoading}
                   value={user.phone}
                   onChange={handleChange}
                   placeholder="+1 555 0100"
@@ -325,6 +335,7 @@ function SettingsPageInner() {
                 <Textarea
                   id="bio"
                   name="profileBio"
+                  disabled={isLoading}
                   value={user.profileBio}
                   onChange={handleChange}
                   rows={3}

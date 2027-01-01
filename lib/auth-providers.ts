@@ -1,4 +1,5 @@
 import { apiUrl } from "@/lib/config";
+import { beginDirectGoogleIntent } from "@/lib/auth-session-policy";
 
 export type AuthProviderId = "google" | "apple" | "facebook";
 
@@ -45,10 +46,17 @@ export function startSocialAuth(
     const url = new URL("/api/oidc/login", window.location.origin);
     url.searchParams.set("idp", provider);
     if (returnTo) url.searchParams.set("returnTo", returnTo);
-    window.location.assign(url.toString());
+    // A same-origin POST is the explicit app action. A forced GET cannot
+    // advance the independent login generation or invalidate another tab.
+    const form=document.createElement("form");
+    form.method="POST";
+    form.action=url.toString();
+    form.hidden=true;
+    document.body.appendChild(form);
+    form.submit();
     return;
   }
-  if (provider === "google" && discovery.legacyGoogle) {
+  if (provider === "google" && discovery.legacyGoogle && beginDirectGoogleIntent()) {
     window.location.assign(apiUrl("/api/auth/auth/google"));
   }
 }
@@ -59,6 +67,8 @@ export function mapAuthErrorParam(errorCode: string | null): string {
     case "access_denied":
     case "cancelled":
       return "Sign-in was cancelled. You can try again or use your email and password.";
+    case "invalid_session_fence":
+      return "Your previous browser session must be cleared before signing in again.";
     case "expired_session":
       return "Your session expired. Please sign in again.";
     case "social_link_required":

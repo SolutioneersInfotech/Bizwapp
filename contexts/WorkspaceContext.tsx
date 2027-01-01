@@ -1,10 +1,11 @@
 "use client";
 
 import type React from "react";
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, useRef } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/contexts/AuthContext";
 import { apiFetch } from "@/lib/api";
+import { currentAppAuthority, currentAppRequestScope } from "@/lib/auth-session-policy";
 import {
   type WorkspaceRole,
   type WorkspaceSummary,
@@ -60,8 +61,15 @@ interface WorkspaceContextType {
 const WorkspaceContext = createContext<WorkspaceContextType | undefined>(undefined);
 
 export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
-  const { isAuthenticated, isLoading: authLoading } = useAuth();
+  const { isAuthenticated, isLoading: authLoading, scopeEpoch } = useAuth();
   const queryClient = useQueryClient();
+  const mounted = useRef(true);
+  const current = useCallback(() => mounted.current && currentAppRequestScope() === scopeEpoch && (!isAuthenticated || currentAppAuthority()), [scopeEpoch, isAuthenticated]);
+  const workspaceRead = useRef(0);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
 
   const [workspaces, setWorkspaces] = useState<WorkspaceSummary[]>([]);
   const [activeWorkspaceIdState, setActiveWorkspaceIdState] = useState<string | null>(null);
@@ -98,6 +106,9 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   }, [queryClient]);
 
   const refreshWhatsAppAccounts = useCallback(async () => {
+    if (!current()) return;
+    const requestedWorkspace = getActiveWorkspaceId();
+    const stillCurrent = () => current() && requestedWorkspace === getActiveWorkspaceId();
     if (!isAuthenticated) {
       setWhatsappAccounts([]);
       setWhatsappAccountsLoaded(false);
@@ -109,6 +120,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     setWhatsappAccountsError(null);
     try {
       const accounts = await fetchWhatsAppAccounts();
+      if (!stillCurrent()) return;
       setWhatsappAccounts(accounts);
       setWhatsappAccountsLoaded(true);
       const defaultAcc = accounts.find((a) => a.isDefault) || accounts[0] || null;
@@ -118,15 +130,19 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
           : defaultAcc?.phoneNumberId || null,
       );
     } catch (err: any) {
+      if (!stillCurrent()) return;
       // Never interpret failed account requests as disconnected status
       setWhatsappAccountsError(err?.message || "Failed to verify WhatsApp accounts");
       setWhatsappAccountsLoaded(false);
     } finally {
-      setWhatsappAccountsLoading(false);
+      if (stillCurrent()) setWhatsappAccountsLoading(false);
     }
-  }, [isAuthenticated]);
+  }, [isAuthenticated, current]);
 
   const refreshWorkspaces = useCallback(async () => {
+    if (!current()) return;
+    const generation = ++workspaceRead.current;
+    const stillCurrent = () => current() && workspaceRead.current === generation;
     if (!isAuthenticated) {
       setWorkspaces([]);
       setActiveWorkspaceId(null);
@@ -142,12 +158,14 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         workspaces?: WorkspaceSummary[];
       }>("/api/auth/workspaces");
 
+      if (!stillCurrent()) return;
       const list = Array.isArray(data?.workspaces) ? data.workspaces : [];
       setWorkspaces(list);
 
       const currentStored = getActiveWorkspaceId();
       const validStored = list.find((w) => w.id === currentStored)?.id || null;
-      const nextId = validStored || data?.activeWorkspaceId || list[0]?.id || null;
+      const validReturned = list.find((w) => w.id === data?.activeWorkspaceId)?.id || null;
+      const nextId = validStored || validReturned || list[0]?.id || null;
 
       setActiveWorkspaceId(nextId);
       setActiveWorkspaceIdState(nextId);
@@ -155,26 +173,28 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         void refreshWhatsAppAccounts();
         void fetchWorkspacePermissions(nextId)
           .then((permRes) => {
+            if (!stillCurrent() || getActiveWorkspaceId() !== nextId) return;
             setEffectivePermissions(Array.isArray(permRes?.effectivePermissions) ? permRes.effectivePermissions : []);
             setPermissionsLoaded(true);
           })
           .catch(() => {
+            if (!stillCurrent() || getActiveWorkspaceId() !== nextId) return;
             setEffectivePermissions([]);
             setPermissionsLoaded(false);
           });
         void fetchWorkspaceSubscription(nextId)
-          .then((subRes) => setSubscriptionState(subRes))
-          .catch(() => setSubscriptionState(null));
+          .then((subRes) => { if (stillCurrent() && getActiveWorkspaceId() === nextId) setSubscriptionState(subRes); })
+          .catch(() => { if (stillCurrent() && getActiveWorkspaceId() === nextId) setSubscriptionState(null); });
       }
     } catch (err: any) {
-      setError(err?.message || "Failed to load workspaces");
+      if (stillCurrent()) setError(err?.message || "Failed to load workspaces");
     } finally {
-      setIsLoading(false);
+      if (stillCurrent()) setIsLoading(false);
     }
-  }, [isAuthenticated]);
+  }, [isAuthenticated, refreshWhatsAppAccounts, current]);
 
   useEffect(() => {
-    if (authLoading) return;
+    if (authLoading || !current()) return;
     if (isAuthenticated) {
       void refreshWorkspaces();
     } else {
@@ -183,46 +203,50 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       setActiveWorkspaceIdState(null);
       resetClientCaches();
     }
-  }, [authLoading, isAuthenticated, refreshWorkspaces, resetClientCaches]);
+  }, [authLoading, isAuthenticated, refreshWorkspaces, resetClientCaches, current]);
 
   useEffect(() => {
     const onDenied = () => {
+      if (!current()) return;
       setError("You no longer have access to that workspace. Switched to your default workspace.");
       resetClientCaches();
       void refreshWorkspaces();
     };
     window.addEventListener("bw:workspace-access-denied", onDenied);
     return () => window.removeEventListener("bw:workspace-access-denied", onDenied);
-  }, [refreshWorkspaces, resetClientCaches]);
+  }, [refreshWorkspaces, resetClientCaches, current]);
 
   const switchWorkspace = useCallback(
     async (workspaceId: string) => {
-      if (!workspaceId || workspaceId === activeWorkspaceIdState) return;
+      if (!current() || !workspaceId || workspaceId === activeWorkspaceIdState) return;
       await apiFetch("/api/auth/workspaces/switch", {
         method: "POST",
         body: JSON.stringify({ workspaceId }),
       });
+      if (!current()) return;
       setActiveWorkspaceId(workspaceId);
       setActiveWorkspaceIdState(workspaceId);
       resetClientCaches();
       await refreshWorkspaces();
     },
-    [activeWorkspaceIdState, refreshWorkspaces, resetClientCaches],
+    [activeWorkspaceIdState, refreshWorkspaces, resetClientCaches, current],
   );
 
   const createWorkspace = useCallback(
     async (name: string) => {
+      if (!current()) throw new Error("Workspace session changed");
       const res = await apiFetch<{ workspace: WorkspaceSummary }>("/api/auth/workspaces", {
         method: "POST",
         body: JSON.stringify({ name }),
       });
+      if (!current()) return res.workspace;
       setActiveWorkspaceId(res.workspace.id);
       setActiveWorkspaceIdState(res.workspace.id);
       resetClientCaches();
       await refreshWorkspaces();
       return res.workspace;
     },
-    [refreshWorkspaces, resetClientCaches],
+    [refreshWorkspaces, resetClientCaches, current],
   );
 
   const activeWorkspace = useMemo(
@@ -258,10 +282,10 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
 
   const refreshSubscription = useCallback(async () => {
     const id = activeWorkspace?.id || activeWorkspaceIdState;
-    if (!id) return;
+    if (!id || !current()) return;
     const subRes = await fetchWorkspaceSubscription(id);
-    setSubscriptionState(subRes);
-  }, [activeWorkspace?.id, activeWorkspaceIdState]);
+    if (current() && getActiveWorkspaceId() === id) setSubscriptionState(subRes);
+  }, [activeWorkspace?.id, activeWorkspaceIdState, current]);
 
   return (
     <WorkspaceContext.Provider

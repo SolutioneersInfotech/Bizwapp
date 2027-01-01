@@ -11,6 +11,16 @@ import {
   safeReturnTo,
   claimsToUser,
   pkceChallenge,
+  allowConfiguredLegacyGoogle,
+  issueLogoutFence,
+  issueLoginGeneration,
+  readLoginGeneration,
+  transactionMatchesGeneration,
+  readLogoutFence,
+  issueSessionBinding,
+  readSessionBinding,
+  transactionMatchesFence,
+  randomToken,
 } from "../lib/server/oidc.ts";
 
 describe("B02-B Frontend OIDC & Auth Integration", () => {
@@ -54,6 +64,59 @@ describe("B02-B Frontend OIDC & Auth Integration", () => {
     assert.equal(verifyPayload(signed + "tamper"), null);
     assert.equal(verifyPayload("malformed"), null);
     assert.ok(pkceChallenge("verifier-123").length > 20);
+  });
+
+  it("rejects delayed credential and callback generations after logout, permits fresh explicit login", () => {
+    const absent = readLogoutFence(undefined);
+    assert.equal(absent.kind, "absent");
+    assert.equal(readSessionBinding(undefined, absent).allowed, true);
+    const before = issueSessionBinding("subject-a", null);
+    assert.equal(readSessionBinding(before, absent).allowed, true);
+    const signedFence = issueLogoutFence();
+    const fence = readLogoutFence(signedFence);
+    assert.equal(fence.kind, "valid");
+    assert.equal(readSessionBinding(before, fence).allowed, false);
+    assert.equal(readSessionBinding(undefined, fence).allowed, false);
+    assert.equal(transactionMatchesFence(null, fence), false);
+    assert.equal(transactionMatchesFence(undefined, fence), false);
+    assert.equal(transactionMatchesFence(fence.fingerprint, fence), true);
+    const generation = readLoginGeneration(issueLoginGeneration(fence.fingerprint),fence);
+    const fresh = issueSessionBinding("subject-b", fence.fingerprint,generation.fingerprint);
+    assert.equal(readSessionBinding(fresh, fence).allowed,false);
+    assert.deepEqual(readSessionBinding(fresh, fence,generation).binding.subject, "subject-b");
+    const nextFence = readLogoutFence(issueLogoutFence());
+    assert.equal(readSessionBinding(fresh, nextFence).allowed, false);
+    assert.equal(transactionMatchesFence(fence.fingerprint, nextFence), false);
+    for (const raw of [signedFence + "-tampered", signPayload({kind:"oidc-logout-fence",nonce:randomToken(32),exp:Date.now()-1})]) {
+      const invalid = readLogoutFence(raw);
+      assert.equal(invalid.kind, "invalid");
+      assert.equal(readSessionBinding(fresh, invalid).allowed, false);
+      assert.equal(transactionMatchesFence(fence.fingerprint, invalid), false);
+    }
+  });
+
+  it("independent login generations reject a late refresh or callback without requiring logout",()=>{
+    const fence=readLogoutFence(issueLogoutFence());
+    const a=readLoginGeneration(issueLoginGeneration(fence.fingerprint),fence);
+    const b=readLoginGeneration(issueLoginGeneration(fence.fingerprint),fence);
+    assert.equal(a.kind,"valid");assert.equal(b.kind,"valid");assert.notEqual(a.fingerprint,b.fingerprint);
+    const alpha=issueSessionBinding("subject-a",fence.fingerprint,a.fingerprint);
+    const beta=issueSessionBinding("subject-b",fence.fingerprint,b.fingerprint);
+    assert.equal(readSessionBinding(alpha,fence,a).allowed,true);
+    assert.equal(readSessionBinding(beta,fence,b).allowed,true);
+    assert.equal(readSessionBinding(alpha,fence,b).allowed,false);
+    assert.equal(readSessionBinding(beta,fence,{kind:"absent"}).allowed,false);
+    assert.equal(transactionMatchesGeneration(a.fingerprint,b),false);
+    assert.equal(transactionMatchesGeneration(b.fingerprint,b),true);
+    assert.equal(readSessionBinding(undefined,fence,b).allowed,false);
+  });
+
+  it("configured legacy recovery does not silently expand during an issuer outage",()=>{
+    assert.equal(allowConfiguredLegacyGoogle(true,false,false,false),true);
+    assert.equal(allowConfiguredLegacyGoogle(true,true,true,false),true);
+    assert.equal(allowConfiguredLegacyGoogle(true,true,false,false),false);
+    assert.equal(allowConfiguredLegacyGoogle(true,true,true,true),false);
+    assert.equal(allowConfiguredLegacyGoogle(false,true,true,false),false);
   });
 
   it("prevents open redirects in safeReturnTo", () => {

@@ -1,5 +1,5 @@
 import { useMutation, UseMutationResult } from "@tanstack/react-query";
-import { apiFetch } from "@/lib/api";
+import { apiFetch, submitTrackedLegacyRequest } from "@/lib/api";
 
 const usePostData = <TVariables = unknown, TResponse = any>(
   url: string,
@@ -15,5 +15,11 @@ const usePostData = <TVariables = unknown, TResponse = any>(
     },
   });
 };
+
+export function useLegacyAuthPostData<TVariables = unknown, TResponse = any>(url: string) {
+  return useMutation<TResponse, Error, { payload: TVariables; intent: string }>({
+    mutationFn: ({payload,intent}) => submitTrackedLegacyRequest<TResponse>(url,intent,{method:"POST",body:JSON.stringify(payload)}),
+  });
+}
 
 export default usePostData;

@@ -7,7 +7,7 @@ import Link from "next/link";
 import { AlertCircle, Eye, EyeOff, Loader2 } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { useToast } from "@/hooks/use-toast";
-import usePostData from "@/hooks/api/usePostData";
+import { useLegacyAuthPostData } from "@/hooks/api/usePostData";
 import { AuthSplitLayout } from "@/components/auth/AuthSplitLayout";
 import { SocialAuthButtons } from "@/components/auth/SocialAuthButtons";
 
@@ -21,7 +21,7 @@ type SignupPayload = {
 
 export default function SignupPage() {
   const router = useRouter();
-  const { setSession } = useAuth();
+  const { beginLegacyAuth, setSession, isLoading: sessionLoading, authErrorCode, logout } = useAuth();
   const { toast } = useToast();
 
   const [firstName, setFirstName] = useState("");
@@ -50,11 +50,13 @@ export default function SignupPage() {
     }
   }, []);
 
-  const { mutate } = usePostData<SignupPayload>("/api/auth/signup");
+  const signOutPending = authErrorCode === "sign_out_unconfirmed";
+  const legacyPending = authErrorCode === "legacy_sign_in_pending" || authErrorCode === "session_authority_mismatch";
+  const { mutate } = useLegacyAuthPostData<SignupPayload>("/api/auth/signup");
 
   const handleSignup = (e: React.FormEvent) => {
     e.preventDefault();
-    if (isLoading) return;
+    if (isLoading || sessionLoading || signOutPending) return;
     setError("");
 
     if (!firstName.trim() || !lastName.trim()) {
@@ -79,24 +81,32 @@ export default function SignupPage() {
       return;
     }
 
+    const intent=beginLegacyAuth();
+    if (!intent) { setError("Clear the previous browser session before trying again."); return; }
     setIsLoading(true);
     mutate(
-      {
+      { payload: {
         firstName: firstName.trim(),
         lastName: lastName.trim(),
         email: email.trim().toLowerCase(),
         phone: cleanPhone,
         password,
-      },
+      }, intent },
       {
-        onSuccess: (data) => {
-          setSession(data.user, data.token);
-          toast({ title: "Workspace created", description: "Welcome to BizWapp." });
-          router.push(
-            selectedPlanIntent.plan
-              ? `/settings/workspace?section=billing&plan=${encodeURIComponent(selectedPlanIntent.plan)}`
-              : "/dashboard",
-          );
+        onSuccess: async (data) => {
+          try {
+            if (await setSession(data.user, data.token, intent)) {
+              toast({ title: "Workspace created", description: "Welcome to BizWapp." });
+              router.replace(
+                selectedPlanIntent.plan
+                  ? `/settings/workspace?section=billing&plan=${encodeURIComponent(selectedPlanIntent.plan)}`
+                  : "/dashboard",
+              );
+              return;
+            }
+            setError("The account session could not be confirmed. Clear the previous attempt or sign in again.");
+          } catch { setError("The account session could not be confirmed."); }
+          setIsLoading(false);
         },
         onError: (err) => {
           setIsLoading(false);
@@ -126,7 +136,15 @@ export default function SignupPage() {
         </>
       }
     >
-      <SocialAuthButtons disabled={isLoading} />
+      <SocialAuthButtons disabled={isLoading || sessionLoading || signOutPending || legacyPending} />
+      {legacyPending && !signOutPending && <div role="status" className="space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
+        <p>A sign-in or registration attempt is not yet confirmed. Clear it before choosing another sign-in method.</p>
+        <button type="button" disabled={sessionLoading || isLoading} onClick={() => void logout()} className="font-semibold underline">Clear previous attempt</button>
+      </div>}
+      {signOutPending && <div role="alert" className="space-y-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">
+        <p>Sign-out was not confirmed. Clear the previous browser session before creating a new workspace.</p>
+        <button type="button" disabled={sessionLoading} onClick={() => void logout()} className="font-semibold underline">Retry sign-out</button>
+      </div>}
 
       {error && (
         <div
@@ -236,7 +254,7 @@ export default function SignupPage() {
 
         <button
           type="submit"
-          disabled={isLoading}
+          disabled={isLoading || sessionLoading || signOutPending}
           className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#00875A] px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-[#064E3B] disabled:opacity-60 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00875A]"
         >
           {isLoading && <Loader2 className="h-4 w-4 animate-spin" />}

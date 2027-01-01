@@ -6,17 +6,16 @@ import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { AlertCircle, Eye, EyeOff, Loader2 } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
-import { useToast } from "@/hooks/use-toast";
-import usePostData from "@/hooks/api/usePostData";
+import { useLegacyAuthPostData } from "@/hooks/api/usePostData";
 import { AuthSplitLayout } from "@/components/auth/AuthSplitLayout";
 import { SocialAuthButtons } from "@/components/auth/SocialAuthButtons";
 import { mapAuthErrorParam } from "@/lib/auth-providers";
+import { safeAppReturnTo } from "@/lib/auth-session-policy";
 
 function LoginFormInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { setSession } = useAuth();
-  const { toast } = useToast();
+  const { beginLegacyAuth, setSession, isLoading: sessionLoading, authErrorCode, logout } = useAuth();
 
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
@@ -25,7 +24,9 @@ function LoginFormInner() {
   const [error, setError] = useState("");
   const [isLoading, setIsLoading] = useState(false);
 
-  const { mutate } = usePostData("/api/auth/logIn");
+  const signOutPending = authErrorCode === "sign_out_unconfirmed" || searchParams?.get("error") === "invalid_session_fence";
+  const legacyPending = authErrorCode === "legacy_sign_in_pending" || authErrorCode === "session_authority_mismatch";
+  const { mutate } = useLegacyAuthPostData("/api/auth/logIn");
 
   useEffect(() => {
     const errParam = searchParams?.get("error") ?? null;
@@ -36,7 +37,7 @@ function LoginFormInner() {
 
   const handleLogin = (e: React.FormEvent) => {
     e.preventDefault();
-    if (isLoading) return;
+    if (isLoading || sessionLoading || signOutPending) return;
 
     const trimmedId = identifier.trim();
     if (!trimmedId || !password) {
@@ -51,21 +52,24 @@ function LoginFormInner() {
       return;
     }
 
+    const intent=beginLegacyAuth();
+    if (!intent) { setError("Clear the previous browser session before trying again."); return; }
     setError("");
     setIsLoading(true);
 
     mutate(
-      { identifier: trimmedId, password, rememberMe },
+      { payload: { identifier: trimmedId, password, rememberMe }, intent },
       {
-        onSuccess: (data) => {
-          setSession(data.user, data.token);
-          toast({ title: "Welcome back", description: "Signed in to BizWapp." });
-          const returnTo = searchParams?.get("returnTo");
-          const safeTarget =
-            returnTo && returnTo.startsWith("/") && !returnTo.startsWith("//")
-              ? returnTo
-              : "/dashboard";
-          router.push(safeTarget);
+        onSuccess: async (data) => {
+          try {
+            if (await setSession(data.user, data.token, intent)) {
+              const returnTo = searchParams?.get("returnTo");
+              router.replace(safeAppReturnTo(returnTo));
+              return;
+            }
+            setError("The account session could not be confirmed. Retry or clear the previous attempt.");
+          } catch { setError("The account session could not be confirmed."); }
+          setIsLoading(false);
         },
         onError: (err) => {
           setIsLoading(false);
@@ -88,7 +92,15 @@ function LoginFormInner() {
         </>
       }
     >
-      <SocialAuthButtons disabled={isLoading} />
+      <SocialAuthButtons disabled={isLoading || sessionLoading || signOutPending || legacyPending} />
+      {legacyPending && !signOutPending && <div role="status" className="space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
+        <p>A password sign-in is not yet confirmed. Retry it, or clear the previous attempt before choosing another method.</p>
+        <button type="button" disabled={sessionLoading || isLoading} onClick={() => void logout()} className="font-semibold underline">Clear previous attempt</button>
+      </div>}
+      {signOutPending && <div role="alert" className="space-y-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">
+        <p>Sign-out was not confirmed. Clear the previous browser session before signing in again.</p>
+        <button type="button" disabled={sessionLoading} onClick={() => void logout()} className="font-semibold underline">Retry sign-out</button>
+      </div>}
 
       {error && (
         <div
@@ -171,7 +183,7 @@ function LoginFormInner() {
 
         <button
           type="submit"
-          disabled={isLoading}
+          disabled={isLoading || sessionLoading || signOutPending}
           className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#00875A] px-4 py-3 text-sm font-semibold text-white shadow-sm hover:bg-[#064E3B] disabled:opacity-60 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00875A]"
         >
           {isLoading && <Loader2 className="h-4 w-4 animate-spin" />}
