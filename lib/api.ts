@@ -1,7 +1,7 @@
 import axios from "axios";
 import { API_BASE_URL, apiUrl } from "./config";
 import { getActiveWorkspaceId, setActiveWorkspaceId } from "./workspace";
-import { confirmLegacyBearer, currentAppRequestScope, getConfirmedLegacyBearer, LOGOUT_PENDING } from "./auth-session-policy";
+import { confirmLegacyBearer, currentAppAuthority, currentAppRequestScope, getConfirmedLegacyBearer, isExplicitSessionBootstrap, mustBlockStaleAppRequest, requestAppAuthorityRecheck, LOGOUT_PENDING } from "./auth-session-policy";
 
 export const backendApi = axios.create({
   baseURL: API_BASE_URL,
@@ -13,8 +13,12 @@ export const backendApi = axios.create({
 
 backendApi.interceptors.request.use((config) => {
   if (typeof window !== "undefined") {
+    if (mustBlockStaleAppRequest() && !isExplicitSessionBootstrap(config.url || "", Boolean(config.headers.Authorization))) {
+      requestAppAuthorityRecheck();
+      return Promise.reject(new Error("Account session changed. Verify the current account before retrying."));
+    }
     const token = getConfirmedLegacyBearer();
-    if (token && !config.headers.Authorization) {
+    if (token && currentAppAuthority() && !config.headers.Authorization) {
       config.headers.Authorization = `Bearer ${token}`;
     }
     const workspaceId = getActiveWorkspaceId();
@@ -29,7 +33,7 @@ let refreshInFlight: Promise<boolean> | null = null;
 
 /** Refreshes the HttpOnly OIDC session via the same-origin BFF (single-flight). */
 export function refreshOidcSession(): Promise<boolean> {
-  if (typeof window === "undefined" || localStorage.getItem(LOGOUT_PENDING) === "1") return Promise.resolve(false);
+  if (typeof window === "undefined" || mustBlockStaleAppRequest() || localStorage.getItem(LOGOUT_PENDING) === "1") return Promise.resolve(false);
   if (!refreshInFlight) {
     refreshInFlight = fetch("/api/oidc/session", { cache: "no-store", credentials: "include" })
       .then(async (r) => (r.ok && localStorage.getItem(LOGOUT_PENDING) !== "1" ? Boolean((await r.json())?.authenticated) : false))
@@ -50,10 +54,15 @@ export async function apiFetch<T = any>(
   const scope = currentAppRequestScope();
 
   const headers = new Headers(options.headers || {});
+  const bootstrap = isExplicitSessionBootstrap(path, headers.has("Authorization"));
+  if (mustBlockStaleAppRequest() && !bootstrap) {
+    requestAppAuthorityRecheck();
+    throw new Error("Account session changed. Verify the current account before retrying.");
+  }
   if (!(options.body instanceof FormData) && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
-  if (token && !headers.has("Authorization")) {
+  if (token && currentAppAuthority() && !headers.has("Authorization")) {
     headers.set("Authorization", `Bearer ${token}`);
   }
   const workspaceId = getActiveWorkspaceId();
@@ -67,8 +76,12 @@ export async function apiFetch<T = any>(
     headers,
   });
 
-  if (response.status === 401 && !_retried && currentAppRequestScope() === scope && getActiveWorkspaceId() === workspaceId && !/\/(logIn|signup)$/i.test(path)) {
-    if (await refreshOidcSession() && currentAppRequestScope() === scope && getActiveWorkspaceId() === workspaceId) {
+  if (!bootstrap && (mustBlockStaleAppRequest() || currentAppRequestScope() !== scope)) {
+    requestAppAuthorityRecheck();
+    throw new Error("Account session changed. Verify the current account before retrying.");
+  }
+  if (response.status === 401 && !_retried && !mustBlockStaleAppRequest() && currentAppRequestScope() === scope && getActiveWorkspaceId() === workspaceId && !/\/(logIn|signup)$/i.test(path)) {
+    if (await refreshOidcSession() && !mustBlockStaleAppRequest() && currentAppRequestScope() === scope && getActiveWorkspaceId() === workspaceId) {
       return apiFetch<T>(path, options, true);
     }
   }
@@ -83,7 +96,7 @@ export async function apiFetch<T = any>(
     } catch {
       // ignore non-JSON error body
     }
-    if (response.status === 403 && errorCode === "workspace_access_denied" && currentAppRequestScope() === scope && getActiveWorkspaceId() === workspaceId) {
+    if (response.status === 403 && errorCode === "workspace_access_denied" && !mustBlockStaleAppRequest() && currentAppRequestScope() === scope && getActiveWorkspaceId() === workspaceId) {
       setActiveWorkspaceId(null);
       if (typeof window !== "undefined") {
         window.dispatchEvent(new CustomEvent("bw:workspace-access-denied"));

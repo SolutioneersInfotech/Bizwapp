@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { AuthEpoch, AUTH_MODE, LOGOUT_PENDING, confirmLegacyBearer, getConfirmedLegacyBearer, invalidateAppRequestScope, currentAppRequestScope, canonicalUser, mergeVerifiedProfile, confirmedBrowserSignOut, resolveAppIdentity, safeAppReturnTo, safeIssuerLogout } from "../lib/auth-session-policy.ts";
+import { AuthEpoch, AUTH_IDENTITY_KEY, AUTH_MODE, LOGOUT_PENDING, SESSION_CHANGED, confirmAppRequestAuthority, currentAppAuthority, mustBlockStaleAppRequest, identityFingerprint, isExplicitSessionBootstrap, confirmLegacyBearer, getConfirmedLegacyBearer, invalidateAppRequestScope, currentAppRequestScope, canonicalUser, mergeVerifiedProfile, confirmedBrowserSignOut, resolveAppIdentity, safeAppReturnTo, safeIssuerLogout } from "../lib/auth-session-policy.ts";
 
 const anon = {status:200,body:{authenticated:false}};
 const oidc = {status:200,body:{authenticated:true,user:{id:"issuer-display",email:"ci@example.test"}}};
@@ -17,7 +17,7 @@ test("verified OIDC cookie wins; no stale bearer or display-only identity", asyn
   const calls=[];
   const result=await resolveAppIdentity(deps({onOidc:()=>calls.push("oidc"),readProfile:async bearer=>{calls.push(bearer);return profile;}}));
   assert.deepEqual(calls,["oidc",undefined]);
-  assert.deepEqual(result,{kind:"ready",mode:"oidc",bearer:false,user:{id:"canonical",email:"ci@example.test"}});
+  assert.deepEqual(result,{kind:"ready",mode:"oidc",bearer:false,subject:"issuer-display",user:{id:"canonical",email:"ci@example.test"}});
   for (const reply of [denied,{status:403,body:{code:"social_link_required"}},{status:503,body:{}},{status:200,body:{user:{id:"display"}}}]) {
     let count=0;
     const failed=await resolveAppIdentity(deps({readProfile:async bearer=>{assert.equal(bearer,undefined);count++;return reply;}}));
@@ -123,4 +123,28 @@ test("profile-only update preserves authority and exact current subject while al
   assert.equal(mergeVerifiedProfile(current,{...returned,id:"other"}),null);
   assert.equal(mergeVerifiedProfile(current,{...returned,email:"other@example.test"}),null);
   assert.deepEqual(mergeVerifiedProfile(current,{id:current.id,email:current.email,firstName:"Updated"}),{...current,firstName:"Updated"});
+});
+
+test("cross-tab authority fingerprint changes only with identity and stale requests stop before storage event",async()=>{
+  const alpha=await identityFingerprint("oidc","canonical-a","sub-a");
+  assert.equal(alpha,await identityFingerprint("oidc","canonical-a","sub-a"));
+  assert.notEqual(alpha,await identityFingerprint("oidc","canonical-a","sub-b"));
+  assert.notEqual(alpha,await identityFingerprint("legacy","canonical-a"));
+  const values=new Map([[AUTH_IDENTITY_KEY,alpha],[SESSION_CHANGED,"rev-a"]]);
+  const storage={getItem:key=>values.get(key)??null};
+  confirmAppRequestAuthority("rev-a",alpha,"cookie-generation-a");
+  assert.equal(currentAppAuthority(storage,"cookie-generation-a"),true);
+  assert.equal(mustBlockStaleAppRequest(storage,"cookie-generation-b"),true);
+  values.set(SESSION_CHANGED,"rev-b");
+  assert.equal(mustBlockStaleAppRequest(storage,"cookie-generation-a"),true);
+  confirmAppRequestAuthority("rev-b",alpha,"cookie-generation-b");
+  assert.equal(mustBlockStaleAppRequest(storage,"cookie-generation-b"),false);
+  values.set(LOGOUT_PENDING,"1");
+  assert.equal(mustBlockStaleAppRequest(storage,"cookie-generation-b"),true);
+  invalidateAppRequestScope();
+  assert.equal(isExplicitSessionBootstrap("/api/auth/logIn"),true);
+  assert.equal(isExplicitSessionBootstrap("/api/auth/link-oidc"),true);
+  assert.equal(isExplicitSessionBootstrap("/api/auth/me"),false);
+  assert.equal(isExplicitSessionBootstrap("/api/auth/profile"),false);
+  assert.equal(isExplicitSessionBootstrap("/api/auth/public/pricing-catalog"),true);
 });

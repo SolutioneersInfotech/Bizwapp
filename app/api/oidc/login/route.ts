@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
   TX_COOKIE,
+  LOGOUT_FENCE_COOKIE,
+  readLogoutFence,
   isOidcConfigured,
   oidcConfig,
   pkceChallenge,
@@ -35,6 +37,8 @@ export async function GET(req: NextRequest) {
     NextResponse.redirect(new URL(`/login?error=${code}`, req.nextUrl.origin));
 
   if (!isOidcConfigured()) return fail("provider_unavailable");
+  const fence = readLogoutFence(req.cookies.get(LOGOUT_FENCE_COOKIE)?.value);
+  if (fence.kind === "invalid") return fail("invalid_session_fence");
 
   const idp = req.nextUrl.searchParams.get("idp") || "";
   if (idp) {
@@ -64,7 +68,7 @@ export async function GET(req: NextRequest) {
   if (idp) url.searchParams.set("idp_hint", idp);
 
   const res = NextResponse.redirect(url.toString(), 302);
-  res.cookies.set(TX_COOKIE, signPayload({ state, nonce, codeVerifier, returnTo, exp: Date.now() + 10 * 60_000 }), {
+  res.cookies.set(TX_COOKIE, signPayload({ state, nonce, codeVerifier, returnTo, fence: fence.kind === "valid" ? fence.fingerprint : null, exp: Date.now() + 10 * 60_000 }), {
     httpOnly: true,
     secure: c.isProduction,
     sameSite: "lax",

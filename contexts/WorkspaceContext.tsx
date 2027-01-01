@@ -5,7 +5,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, u
 import { useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/contexts/AuthContext";
 import { apiFetch } from "@/lib/api";
-import { currentAppRequestScope } from "@/lib/auth-session-policy";
+import { currentAppAuthority, currentAppRequestScope } from "@/lib/auth-session-policy";
 import {
   type WorkspaceRole,
   type WorkspaceSummary,
@@ -64,7 +64,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   const { isAuthenticated, isLoading: authLoading, scopeEpoch } = useAuth();
   const queryClient = useQueryClient();
   const mounted = useRef(true);
-  const current = useCallback(() => mounted.current && currentAppRequestScope() === scopeEpoch, [scopeEpoch]);
+  const current = useCallback(() => mounted.current && currentAppRequestScope() === scopeEpoch && (!isAuthenticated || currentAppAuthority()), [scopeEpoch, isAuthenticated]);
   const workspaceRead = useRef(0);
   useEffect(() => {
     mounted.current = true;

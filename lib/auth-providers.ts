@@ -59,6 +59,8 @@ export function mapAuthErrorParam(errorCode: string | null): string {
     case "access_denied":
     case "cancelled":
       return "Sign-in was cancelled. You can try again or use your email and password.";
+    case "invalid_session_fence":
+      return "Your previous browser session must be cleared before signing in again.";
     case "expired_session":
       return "Your session expired. Please sign in again.";
     case "social_link_required":

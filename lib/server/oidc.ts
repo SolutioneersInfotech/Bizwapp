@@ -11,6 +11,12 @@ export const ACCESS_COOKIE = "sol_access_token";
 export const REFRESH_COOKIE = "sol_refresh_token";
 export const ID_COOKIE = "sol_id_token";
 export const TX_COOKIE = "bw_oidc_tx";
+export const LOGOUT_FENCE_COOKIE = "bw_oidc_logout_fence";
+export const SESSION_BINDING_COOKIE = "bw_oidc_session_binding";
+// Random, non-secret browser notification only. Never an authentication input.
+export const PUBLIC_GENERATION_COOKIE = "bw_oidc_public_generation";
+export const LOGOUT_FENCE_MAX_AGE = 31 * 86400;
+export const SESSION_BINDING_MAX_AGE = 30 * 86400;
 
 export type IdpHint = "google" | "facebook" | "apple" | "github";
 
@@ -58,7 +64,9 @@ export function signPayload(payload: object): string {
 
 export function verifyPayload<T>(value: string | undefined): T | null {
   if (!value) return null;
-  const [body, mac] = value.split(".");
+  const parts = value.split(".");
+  if (parts.length !== 2) return null;
+  const [body, mac] = parts;
   if (!body || !mac) return null;
   const expected = createHmac("sha256", oidcConfig().secret).update(body).digest();
   let given: Buffer;
@@ -73,6 +81,51 @@ export function verifyPayload<T>(value: string | undefined): T | null {
   } catch {
     return null;
   }
+}
+
+type LogoutFence = { kind: "absent" } | { kind: "invalid" } | { kind: "valid"; fingerprint: string };
+export type OidcSessionBinding = { kind: "oidc-session-binding"; fence: string | null; subject: string; exp: number };
+
+export function issueLogoutFence(): string {
+  return signPayload({ kind: "oidc-logout-fence", nonce: randomToken(32), exp: Date.now() + LOGOUT_FENCE_MAX_AGE * 1000 });
+}
+
+/** A response started before logout can write credentials, but it cannot rewrite
+ * this independent logout generation. Only the logout endpoint issues fences. */
+export function readLogoutFence(raw: string | undefined): LogoutFence {
+  if (raw === undefined) return { kind: "absent" };
+  const fence = verifyPayload<{ kind?: unknown; nonce?: unknown; exp?: unknown }>(raw);
+  if (!fence || fence.kind !== "oidc-logout-fence" || typeof fence.nonce !== "string" ||
+      !/^[A-Za-z0-9_-]{43}$/.test(fence.nonce) || typeof fence.exp !== "number" ||
+      !Number.isSafeInteger(fence.exp) || fence.exp <= Date.now()) return { kind: "invalid" };
+  return { kind: "valid", fingerprint: createHash("sha256").update(raw).digest("base64url") };
+}
+
+export function transactionMatchesFence(transactionFence: unknown, fence: LogoutFence): boolean {
+  if (fence.kind === "invalid") return false;
+  if (fence.kind === "valid") return transactionFence === fence.fingerprint;
+  // A signed transaction started just before this rollout is compatible only
+  // when there has been no logout fence in the browser.
+  return transactionFence === null || transactionFence === undefined;
+}
+
+export function issueSessionBinding(subject: string, fence: string | null): string {
+  return signPayload({ kind: "oidc-session-binding", subject, fence, exp: Date.now() + SESSION_BINDING_MAX_AGE * 1000 });
+}
+
+export function readSessionBinding(raw: string | undefined, fence: LogoutFence): { allowed: boolean; binding: OidcSessionBinding | null } {
+  if (fence.kind === "invalid") return { allowed: false, binding: null };
+  if (raw === undefined) return { allowed: fence.kind === "absent", binding: null };
+  const binding = verifyPayload<OidcSessionBinding>(raw);
+  if (!binding || binding.kind !== "oidc-session-binding" || typeof binding.subject !== "string" ||
+      !binding.subject || (binding.fence !== null && (typeof binding.fence !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(binding.fence))) ||
+      !Number.isSafeInteger(binding.exp) || binding.exp <= Date.now()) {
+    return { allowed: false, binding: null };
+  }
+  if (fence.kind === "valid" && binding.fence !== fence.fingerprint) return { allowed: false, binding: null };
+  // A naturally expired fence has outlived all pre-logout refresh cookies;
+  // an otherwise valid, newer session binding remains usable.
+  return { allowed: true, binding };
 }
 
 export function sessionCookieOptions(maxAgeSeconds: number) {
@@ -146,6 +199,22 @@ async function getJwks() {
   return cachedJwks.set;
 }
 
+class OidcCredentialRejected extends Error {}
+class OidcTokenEndpointError extends Error {
+  readonly status: number;
+  readonly oauthError: string | null;
+  constructor(status: number, oauthError: string | null) { super(`token endpoint ${status}`); this.status = status; this.oauthError = oauthError; }
+}
+
+/** Only explicit credential rejection may become anonymous. Operational issuer
+ * or JWKS/token failures keep the app closed and retryable, not legacy fallback. */
+export function definitiveCredentialFailure(error: unknown): boolean {
+  if (error instanceof OidcCredentialRejected) return true;
+  if (error instanceof OidcTokenEndpointError) return (error.status === 400 || error.status === 401) && ["invalid_grant", "invalid_token"].includes(error.oauthError || "");
+  const code = error && typeof error === "object" && "code" in error ? String(error.code) : "";
+  return ["ERR_JWT_EXPIRED", "ERR_JWT_INVALID", "ERR_JWS_INVALID", "ERR_JWS_SIGNATURE_VERIFICATION_FAILED", "ERR_JWT_CLAIM_VALIDATION_FAILED", "ERR_JOSE_ALG_NOT_ALLOWED"].includes(code);
+}
+
 export async function verifyAccessToken(token: string): Promise<JWTPayload> {
   const c = oidcConfig();
   const jwks = await getJwks();
@@ -156,10 +225,10 @@ export async function verifyAccessToken(token: string): Promise<JWTPayload> {
     clockTolerance: 5,
   });
   if (protectedHeader.typ && protectedHeader.typ.toLowerCase() !== "at+jwt") {
-    throw new Error("not an access token");
+    throw new OidcCredentialRejected("not an access token");
   }
   if (payload.token_use && payload.token_use !== "access") {
-    throw new Error("unexpected token_use");
+    throw new OidcCredentialRejected("unexpected token_use");
   }
   return payload;
 }
@@ -205,7 +274,11 @@ async function tokenRequest(body: URLSearchParams): Promise<TokenResponse> {
       signal: ctrl.signal,
       cache: "no-store",
     });
-    if (!res.ok) throw new Error(`token endpoint ${res.status}`);
+    if (!res.ok) {
+      let oauthError: string | null = null;
+      try { const body = await res.json() as { error?: unknown }; if (typeof body.error === "string") oauthError = body.error; } catch { /* malformed response is unavailable */ }
+      throw new OidcTokenEndpointError(res.status, oauthError);
+    }
     return (await res.json()) as TokenResponse;
   } finally {
     clearTimeout(t);

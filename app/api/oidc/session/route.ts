@@ -3,6 +3,13 @@ import {
   ACCESS_COOKIE,
   ID_COOKIE,
   REFRESH_COOKIE,
+  LOGOUT_FENCE_COOKIE,
+  SESSION_BINDING_COOKIE,
+  SESSION_BINDING_MAX_AGE,
+  issueSessionBinding,
+  readLogoutFence,
+  readSessionBinding,
+  definitiveCredentialFailure,
   claimsToUser,
   isOidcConfigured,
   refreshTokens,
@@ -16,7 +23,7 @@ export const dynamic = "force-dynamic";
 const ANON = { authenticated: false, user: null };
 
 function clearAll(res: NextResponse) {
-  for (const name of [ACCESS_COOKIE, REFRESH_COOKIE, ID_COOKIE]) {
+  for (const name of [ACCESS_COOKIE, REFRESH_COOKIE, ID_COOKIE, SESSION_BINDING_COOKIE]) {
     res.cookies.set(name, "", { ...sessionCookieOptions(0), maxAge: 0 });
   }
   return res;
@@ -27,7 +34,26 @@ function clearAll(res: NextResponse) {
  * server-side). Transparently refreshes using the HttpOnly refresh cookie.
  */
 export async function GET(req: NextRequest) {
-  if (!isOidcConfigured()) return NextResponse.json(ANON, { headers: { "Cache-Control": "no-store" } });
+  if (!isOidcConfigured()) {
+    if (req.cookies.get(ACCESS_COOKIE)?.value || req.cookies.get(REFRESH_COOKIE)?.value) {
+      return NextResponse.json({error:"session_unavailable"},{status:503,headers:{"Cache-Control":"no-store"}});
+    }
+    return NextResponse.json(ANON, { headers: { "Cache-Control": "no-store" } });
+  }
+
+  const fence = readLogoutFence(req.cookies.get(LOGOUT_FENCE_COOKIE)?.value);
+  const admitted = readSessionBinding(req.cookies.get(SESSION_BINDING_COOKIE)?.value, fence);
+  const anonymous = () => clearAll(NextResponse.json(ANON, { headers: { "Cache-Control": "no-store" } }));
+  const unavailable = () => NextResponse.json({error:"session_unavailable"}, {status:503,headers:{"Cache-Control":"no-store"}});
+  if (fence.kind === "invalid") return clearAll(NextResponse.json({error:"invalid_session_fence"},{status:409,headers:{"Cache-Control":"no-store"}}));
+  if (!admitted.allowed) return anonymous();
+  const subjectMatches = (subject: unknown): subject is string => typeof subject === "string" && Boolean(subject) && (!admitted.binding || admitted.binding.subject === subject);
+  const bind = (res: NextResponse, subject: string) => {
+    // Preserve the admitted generation; never issue, clear, or update the logout fence.
+    const fingerprint = admitted.binding?.fence ?? (fence.kind === "valid" ? fence.fingerprint : null);
+    res.cookies.set(SESSION_BINDING_COOKIE, issueSessionBinding(subject, fingerprint), sessionCookieOptions(SESSION_BINDING_MAX_AGE));
+    return res;
+  };
 
   const access = req.cookies.get(ACCESS_COOKIE)?.value;
   const refresh = req.cookies.get(REFRESH_COOKIE)?.value;
@@ -48,19 +74,26 @@ export async function GET(req: NextRequest) {
     return claimsToUser(merged);
   };
 
+  let accessFailure: unknown = null;
   if (access) {
     try {
       const claims = await verifyAccessToken(access);
-      return NextResponse.json(
+      if (!subjectMatches(claims.sub)) return anonymous();
+      const response = NextResponse.json(
         { authenticated: true, user: await hydrateUser(claims, idToken) },
         { headers: { "Cache-Control": "no-store" } },
       );
-    } catch {
-      // fall through to refresh
+      // Adopt an existing pre-rollout verified cookie only before any logout.
+      return admitted.binding ? response : bind(response, claims.sub);
+    } catch (error) {
+      // A refresh may recover an expired access cookie; if the issuer is
+      // operationally unavailable, do not silently switch account authority.
+      accessFailure = error;
     }
   }
 
   if (!refresh) {
+    if (accessFailure && !definitiveCredentialFailure(accessFailure)) return unavailable();
     const res = NextResponse.json(ANON, { headers: { "Cache-Control": "no-store" } });
     return access ? clearAll(res) : res;
   }
@@ -68,6 +101,7 @@ export async function GET(req: NextRequest) {
   try {
     const tokens = await refreshTokens(refresh);
     const claims = await verifyAccessToken(tokens.access_token);
+    if (!subjectMatches(claims.sub)) return anonymous();
     const res = NextResponse.json(
       { authenticated: true, user: await hydrateUser(claims, tokens.id_token || idToken) },
       { headers: { "Cache-Control": "no-store" } },
@@ -79,8 +113,8 @@ export async function GET(req: NextRequest) {
     if (tokens.id_token) {
       res.cookies.set(ID_COOKIE, tokens.id_token, sessionCookieOptions(30 * 86400));
     }
-    return res;
-  } catch {
-    return clearAll(NextResponse.json(ANON, { headers: { "Cache-Control": "no-store" } }));
+    return bind(res, claims.sub);
+  } catch (error) {
+    return definitiveCredentialFailure(error) ? anonymous() : unavailable();
   }
 }

@@ -4,9 +4,113 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { createRequire } from "node:module";
+import { createHash, randomUUID } from "node:crypto";
+import { generateKeyPair, exportJWK, SignJWT } from "jose";
 
 const require = createRequire(import.meta.url);
 const { chromium } = require("playwright");
+
+
+// Actual isolated OIDC issuer: signed tokens, authorization code/PKCE/state,
+// refresh rotation and held responses to exercise the BFF cookie race. No
+// third-party operations; the server and all accounts are synthetic loopback.
+const appBase = "http://localhost:3902";
+const issuerBase = "http://127.0.0.1:5002";
+const audience = "https://api.bizwapp.com";
+const clientId = "bizwapp-ci";
+const keys = await generateKeyPair("RS256");
+const publicJwk = { ...(await exportJWK(keys.publicKey)), kid:"ci-oidc-key", alg:"RS256", use:"sig" };
+const codes = new Map();
+const refreshCredentials = new Map();
+const accessCredentials = new Map();
+let nextOidcSubject = "ci-oidc-alpha";
+let authorizationExchanges=0;
+let heldGrant = null;
+let issuerUnavailable=false;
+let releaseHeldGrant = null;
+function holdGrant(kind) {
+  let started, release;
+  const arrived = new Promise(resolve=>{started=resolve;});
+  const gate = new Promise(resolve=>{release=resolve;});
+  heldGrant={kind,started,gate};
+  releaseHeldGrant=release;
+  return {arrived,release};
+}
+async function issueTokens(subject, nonce) {
+  const name = subject.endsWith("beta") ? "CI Beta" : "CI Alpha";
+  const email = subject.endsWith("beta") ? "beta@bizwapp.test" : "alpha@bizwapp.test";
+  const access = await new SignJWT({email,name,email_verified:true,token_use:"access"})
+    .setProtectedHeader({alg:"RS256",typ:"at+jwt",kid:"ci-oidc-key"})
+    .setIssuer(issuerBase).setAudience(audience).setSubject(subject).setJti(randomUUID())
+    .setIssuedAt().setExpirationTime("5m").sign(keys.privateKey);
+  const identity = await new SignJWT({email,name,email_verified:true,...(nonce ? {nonce} : {})})
+    .setProtectedHeader({alg:"RS256",typ:"JWT",kid:"ci-oidc-key"})
+    .setIssuer(issuerBase).setAudience(clientId).setSubject(subject)
+    .setIssuedAt().setExpirationTime("5m").sign(keys.privateKey);
+  const refresh = randomUUID();
+  accessCredentials.set(access,subject);
+  refreshCredentials.set(refresh,subject);
+  return {access_token:access,id_token:identity,refresh_token:refresh,expires_in:300};
+}
+const issuerServer = http.createServer(async (req,res)=>{
+  const url=new URL(req.url||"/",issuerBase);
+  const json=(status,body)=>{res.writeHead(status,{"Content-Type":"application/json"});res.end(JSON.stringify(body));};
+  if(url.pathname==="/.well-known/openid-configuration") return json(200,{issuer:issuerBase,jwks_uri:issuerBase+"/oauth/jwks"});
+  if(url.pathname==="/oauth/jwks") return json(200,{keys:[publicJwk]});
+  if(url.pathname==="/v1/auth/social/providers") return json(200,{providers:["google","facebook"]});
+  if(url.pathname==="/oauth/auth"){
+    const redirect=url.searchParams.get("redirect_uri");
+    if(redirect!==appBase+"/api/oidc/callback" || url.searchParams.get("client_id")!==clientId ||
+       url.searchParams.get("code_challenge_method")!=="S256") return json(400,{error:"invalid_request"});
+    const code=randomUUID();
+    codes.set(code,{subject:nextOidcSubject,nonce:url.searchParams.get("nonce"),challenge:url.searchParams.get("code_challenge")});
+    const target=new URL(redirect);
+    target.searchParams.set("code",code);
+    target.searchParams.set("state",url.searchParams.get("state")||"");
+    target.searchParams.set("iss",issuerBase);
+    res.writeHead(302,{Location:target.href});return res.end();
+  }
+  if(url.pathname==="/oauth/token" || url.pathname==="/oauth/token/revocation"){
+    let raw="";
+    for await(const chunk of req) raw+=chunk;
+    const fields=new URLSearchParams(raw);
+    if(url.pathname.endsWith("/revocation")){
+      refreshCredentials.delete(fields.get("token"));
+      return json(200,{ok:true});
+    }
+    if(issuerUnavailable) return json(503,{error:"temporarily_unavailable"});
+    if(fields.get("client_id")!==clientId) return json(400,{error:"invalid_client"});
+    const grant=fields.get("grant_type");
+    let subject,nonce;
+    if(grant==="authorization_code"){
+      const code=fields.get("code");
+      const tx=codes.get(code);
+      codes.delete(code);
+      const challenge=createHash("sha256").update(fields.get("code_verifier")||"").digest("base64url");
+      if(!tx||challenge!==tx.challenge||fields.get("redirect_uri")!==appBase+"/api/oidc/callback") return json(400,{error:"invalid_grant"});
+      subject=tx.subject;nonce=tx.nonce;authorizationExchanges++;
+    }else if(grant==="refresh_token"){
+      const refresh=fields.get("refresh_token");
+      subject=refreshCredentials.get(refresh);
+      refreshCredentials.delete(refresh);
+      if(!subject) return json(400,{error:"invalid_grant"});
+    }else return json(400,{error:"unsupported_grant_type"});
+    if(heldGrant?.kind===grant){
+      const pending=heldGrant;heldGrant=null;pending.started();await pending.gate;
+    }
+    return json(200,await issueTokens(subject,nonce));
+  }
+  return json(404,{error:"not_found"});
+});
+await new Promise(resolve=>issuerServer.listen(5002,"127.0.0.1",resolve));
+function actualOidcSubject(req) {
+  const cookie=(req.headers.cookie||"").split(";").map(x=>x.trim()).find(x=>x.startsWith("sol_access_token="));
+  return cookie ? accessCredentials.get(cookie.slice("sol_access_token=".length)) : undefined;
+}
+function mockOidcUser(subject) {
+  const beta=subject.endsWith("beta");
+  return {id:beta?"oidc-account-b":"oidc-account-a",email:beta?"beta@bizwapp.test":"alpha@bizwapp.test",firstName:"CI",lastName:beta?"Beta":"Alpha",profileBio:""};
+}
 
 const mockCatalog = {
   plans: [
@@ -43,6 +147,8 @@ let profileDenied = false;
 let profileRequiresBearer = false;
 let profileAuthority = {type:"legacy"};
 let profileWrites = 0;
+let profileAttempts = 0;
+let heldBetaProfile = null;
 let onboardingDismissed = false;
 let existingProfileBio = "Retained biography from fixture";
 const profileBodies=[];
@@ -69,6 +175,7 @@ const apiServer = http.createServer((req, res) => {
     return res.end(JSON.stringify({success:true}));
   }
   if (url.includes("/api/auth/profile") && req.method === "PATCH") {
+    profileAttempts++;
     if (req.headers.authorization !== "Bearer ci_jwt") { res.writeHead(401); return res.end(JSON.stringify({code:"unauthorized"})); }
     let raw="";
     req.on("data",chunk=>{raw+=chunk;});
@@ -83,12 +190,22 @@ const apiServer = http.createServer((req, res) => {
   }
   if (url.includes("/api/auth/me")) {
     profileRequests.push(req.headers.authorization || null);
+    const realSubject=actualOidcSubject(req);
+    if(realSubject && !req.headers.authorization) {
+      const result=()=>res.end(JSON.stringify({success:true,sessionAuthority:{type:"oidc",subject:realSubject},user:mockOidcUser(realSubject)}));
+      if(realSubject.endsWith("beta") && heldBetaProfile){heldBetaProfile.started();void heldBetaProfile.gate.then(result);return;}
+      return result();
+    }
     if (profileDenied) { res.writeHead(403); return res.end(JSON.stringify({code:"workspace_access_denied"})); }
     const authenticated = req.headers.authorization === "Bearer ci_jwt" || (!profileRequiresBearer && /(?:^|; )token=ci_jwt(?:;|$)/.test(req.headers.cookie || ""));
     if (!authenticated) { res.writeHead(401); return res.end(JSON.stringify({code:"unauthorized"})); }
     return res.end(JSON.stringify({ success: true, sessionAuthority:profileAuthority, user: { id: "u1", email: "ci@bizwapp.test", firstName: "CI", lastName: "Owner", profileBio:existingProfileBio,language:"en",timeFormat:"12h",timezone:"UTC" } }));
   }
   if (url.endsWith("/workspaces/ws1") && req.method === "PATCH") { onboardingDismissed=true; return res.end(JSON.stringify({success:true})); }
+  if (url.endsWith("/workspaces") && actualOidcSubject(req)) {
+    const beta=actualOidcSubject(req).endsWith("beta"), id=beta?"ws-beta":"ws-alpha";
+    return res.end(JSON.stringify({success:true,workspaces:[{id,_id:id,name:beta?"Beta Workspace":"Alpha Workspace",role:"owner",status:"active",onboardingDismissed:true}],activeWorkspaceId:id}));
+  }
   if (url.endsWith("/workspaces")) return res.end(JSON.stringify({ success: true, workspaces: [{ id: "ws1", _id: "ws1", name: "CI WS", role: "owner", status: "active", onboardingDismissed }], activeWorkspaceId: "ws1" }));
   if (url.includes("/permissions")) return res.end(JSON.stringify({ success: true, permissions: ["workspace:manage", "team:read", "contacts:read", "conversations:read", "campaigns:read", "automation:read", "reports:read"] }));
   if (url.includes("/subscription")) return res.end(JSON.stringify({ success: true, data: { subscription: { _id: "sub1", workspaceId: "ws1", planCode: "growth", planVersion: 1, status: "trialing", trialEndsAt: new Date(Date.now() + 86400000).toISOString(), currentPeriodStart: new Date().toISOString(), currentPeriodEnd: new Date(Date.now() + 86400000).toISOString(), cancelAtPeriodEnd: false, grandfathered: false, enforcementOverride: "inherit", billingProvider: "none" }, plan: mockCatalog.plans[1], limits: mockCatalog.plans[1].limits, features: mockCatalog.plans[1].features, inactiveStatus: false, enforced: false, readOnlyExportAllowed: true, usage: { periodKey: "2026-12", resources: { contacts: 10, teamMembers: 1, messagingAccounts: 1, activeWorkflows: 0 }, metrics: { messages_sent: 0, campaign_dispatches: 0, workflow_runs: 0, api_calls: 0 } } } }));
@@ -103,7 +220,7 @@ const apiServer = http.createServer((req, res) => {
 await new Promise((r) => apiServer.listen(5001, "127.0.0.1", r));
 
 const nextProc = spawn(process.execPath, ["./node_modules/next/dist/bin/next", "start", "-p", "3902", "-H", "127.0.0.1"], {
-  env: { ...process.env, NEXT_PUBLIC_API_URL: "http://localhost:5001" },
+  env: { ...process.env, NEXT_PUBLIC_API_URL: "http://localhost:5001", AUTH_ISSUER:issuerBase, AUTH_CLIENT_ID:clientId, AUTH_AUDIENCE:audience, AUTH_REDIRECT_URI:appBase+"/api/oidc/callback", AUTH_SESSION_SECRET:"isolated-ci-test-cookie-secret-not-for-production-1234567890" },
   stdio: "pipe",
 });
 
@@ -238,6 +355,145 @@ try {
   await page.goto("http://localhost:3902/dashboard",{waitUntil:"networkidle"});
   await page.waitForURL("**/login**");
 
+
+// Delayed Set-Cookie and account-switch regressions against the actual compiled
+// BFF, not the earlier mocked OIDC display endpoint.
+const realContext=await browser.newContext({viewport:{width:1440,height:900}});
+let realPage;
+const boundedArrival=(p,label)=>new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(new Error(label+" did not reach mock token endpoint")),6000);p.then(()=>{clearTimeout(timer);resolve();},reject);});
+try {
+  const getSession=()=>realContext.request.get(appBase+"/api/oidc/session");
+  const signOut=()=>realContext.request.post(appBase+"/api/oidc/logout",{headers:{Origin:appBase}});
+  const getLogin=()=>realContext.request.get(appBase+"/api/oidc/login?idp=google",{maxRedirects:0});
+  const beginCallback=async()=>{
+    const loginResponse=await getLogin();assert.equal(loginResponse.status(),302);
+    const provider=await realContext.request.get(loginResponse.headers().location,{maxRedirects:0});assert.equal(provider.status(),302);
+    return provider.headers().location;
+  };
+  const explicitLogin=async(page,subject)=>{
+    nextOidcSubject=subject;
+    await page.goto(appBase+"/api/oidc/login?idp=google",{waitUntil:"networkidle"});
+    await page.waitForURL("**/dashboard");
+    await page.getByRole("button",{name:"User profile menu"}).waitFor();
+  };
+  const firstCallback=await beginCallback();
+  assert.equal((await realContext.request.get(firstCallback,{maxRedirects:0})).status(),302);
+  assert.equal((await (await getSession()).json()).user.id,"ci-oidc-alpha");
+
+  // Remove access only so actual BFF refresh is initiated. Hold token issuance
+  // until *after* a second request's logout proof, then release the late response.
+  await realContext.clearCookies({name:"sol_access_token"});
+  issuerUnavailable=true;
+  assert.equal((await getSession()).status(),503);
+  assert.ok((await realContext.cookies()).some(cookie=>cookie.name==="sol_refresh_token" && cookie.value));
+  issuerUnavailable=false;
+  const refresh=holdGrant("refresh_token");
+  const lateRefresh=realContext.request.get(appBase+"/api/oidc/session");
+  await boundedArrival(refresh.arrived,"Held refresh");
+  const logoutResponse=await signOut();
+  assert.equal(logoutResponse.status(),200);
+  assert.equal((await (await getSession()).json()).authenticated,false);
+  refresh.release();
+  assert.equal((await (await lateRefresh).json()).authenticated,true);
+  assert.ok((await realContext.cookies()).some(cookie=>cookie.name==="sol_access_token" && cookie.value));
+  const rejectedRefresh=await getSession();
+  assert.equal((await rejectedRefresh.json()).authenticated,false);
+  assert.equal((await realContext.cookies()).some(cookie=>cookie.name==="sol_access_token" && cookie.value),false);
+
+  // Start authorization before logout; callback already exchanging its code
+  // when another tab signs out. A late token response cannot outrun the fence.
+  const callbackUrl=await beginCallback();
+  const callback=holdGrant("authorization_code");
+  const lateCallback=realContext.request.get(callbackUrl,{maxRedirects:0});
+  await boundedArrival(callback.arrived,"Held callback");
+  assert.equal((await signOut()).status(),200);
+  assert.equal((await (await getSession()).json()).authenticated,false);
+  callback.release();
+  assert.equal((await lateCallback).status(),302);
+  assert.ok((await realContext.cookies()).some(cookie=>cookie.name==="sol_access_token" && cookie.value));
+  assert.equal((await (await getSession()).json()).authenticated,false);
+  assert.equal((await realContext.cookies()).some(cookie=>cookie.name==="sol_access_token" && cookie.value),false);
+
+  // A callback that has not started exchanging cannot consume a pre-logout transaction.
+  const preLogoutCallback=await beginCallback();
+  const exchangeCount=authorizationExchanges;
+  assert.equal((await signOut()).status(),200);
+  const staleCallback=await realContext.request.get(preLogoutCallback,{maxRedirects:0});
+  assert.ok(staleCallback.headers().location.includes("error=invalid_state"));
+  assert.equal(authorizationExchanges,exchangeCount);
+  // Invalid signed fence never authorizes a session and is recoverable by explicit logout.
+  await realContext.addCookies([{name:"bw_oidc_logout_fence",value:"invalid-fence",url:appBase,httpOnly:true,secure:true,sameSite:"Lax"}]);
+  assert.equal((await getSession()).status(),409);
+  assert.ok((await getLogin()).headers().location.includes("error=invalid_session_fence"));
+  assert.equal((await signOut()).status(),200);
+
+  // Explicit new transaction binds the latest fence and succeeds.
+  realPage=await realContext.newPage();
+  realPage.on("pageerror",err=>runtimeErrors.push(err.message));
+  realPage.on("response",resp=>{if(resp.status()>=500) serverErrors.push(`${resp.status()} ${resp.url()}`);});
+  await explicitLogin(realPage,"ci-oidc-alpha");
+  await realPage.getByRole("button",{name:"User profile menu"}).waitFor();
+  await realPage.waitForFunction(()=>JSON.parse(localStorage.getItem("user")||"null")?.id==="oidc-account-a");
+  await realPage.waitForFunction(()=>document.cookie.includes("bw_oidc_public_generation=") && !document.cookie.includes("sol_access_token="));
+  await realPage.goto(appBase+"/settings?tab=profile",{waitUntil:"networkidle"});
+  await realPage.waitForSelector("#fullName");
+  const alphaRev=await realPage.evaluate(()=>localStorage.getItem("bw_session_changed"));
+  const second=await realContext.newPage();
+  second.on("pageerror",err=>runtimeErrors.push(err.message));
+  second.on("response",resp=>{if(resp.status()>=500) serverErrors.push(`${resp.status()} ${resp.url()}`);});
+  // Same auth mode, different validated subject and canonical app account.
+  // Hold B's canonical profile after callback cookies changed, before storage
+  // revision is published. A stale user action in A must not reach the API.
+  let betaStarted,betaRelease;
+  const betaArrival=new Promise(resolve=>{betaStarted=resolve;});
+  const betaGate=new Promise(resolve=>{betaRelease=resolve;});
+  heldBetaProfile={started:betaStarted,gate:betaGate,release:betaRelease};
+  nextOidcSubject="ci-oidc-beta";
+  await second.goto(appBase+"/api/oidc/login?idp=google",{waitUntil:"domcontentloaded"});
+  await boundedArrival(betaArrival,"Held beta profile");
+  assert.equal(await realPage.evaluate(()=>localStorage.getItem("bw_session_changed")),alphaRev);
+  const priorAttempts=profileAttempts;
+  await realPage.evaluate(()=>{
+    // Models a queued click without activating the old browser tab.
+    const button=Array.from(document.querySelectorAll("button")).find(el=>el.textContent?.trim()==="Save Changes");
+    if(button && !button.disabled) button.click();
+    else window.dispatchEvent(new Event("focus"));
+  });
+  await realPage.waitForSelector("#fullName",{state:"hidden"});
+  assert.equal(profileAttempts,priorAttempts);
+  heldBetaProfile=null;betaRelease();
+  await second.waitForURL("**/dashboard");
+  await second.getByRole("button",{name:"User profile menu"}).filter({hasText:"CI Beta"}).waitFor();
+  await second.waitForFunction(()=>JSON.parse(localStorage.getItem("user")||"null")?.id==="oidc-account-b");
+  assert.notEqual(await second.evaluate(()=>localStorage.getItem("bw_session_changed")),alphaRev);
+  await realPage.bringToFront();
+  const betaMenu=realPage.getByRole("button",{name:"User profile menu"}).filter({hasText:"CI Beta"});
+  await betaMenu.waitFor();
+  await betaMenu.click();
+  await realPage.getByText("beta@bizwapp.test",{exact:true}).waitFor();
+  assert.equal(await realPage.getByText("alpha@bizwapp.test",{exact:true}).count(),0);
+  await realPage.keyboard.press("Escape");
+  const betaRev=await second.evaluate(()=>localStorage.getItem("bw_session_changed"));
+  await second.reload({waitUntil:"networkidle"});
+  await second.getByRole("button",{name:"User profile menu"}).waitFor();
+  assert.equal(await second.evaluate(()=>localStorage.getItem("bw_session_changed")),betaRev);
+  await second.getByRole("button",{name:"User profile menu"}).click();
+  await second.getByRole("menuitem",{name:"Sign Out"}).click();
+  await second.waitForURL("**/login**");
+  await realPage.waitForURL("**/login**");
+  assert.equal(await realPage.getByRole("button",{name:"User profile menu"}).count(),0);
+  console.log("CI_OIDC_FENCE_AND_CROSS_TAB_PASS");
+} catch(err) {
+  fs.mkdirSync("test-results",{recursive:true});
+  if(realPage) await realPage.screenshot({path:path.join("test-results","oidc-fence-failure.png"),fullPage:true}).catch(()=>{});
+  throw err;
+} finally {
+  releaseHeldGrant?.();
+  heldGrant=null;
+  if(heldBetaProfile){heldBetaProfile.release?.();heldBetaProfile=null;}
+  await realContext.close();
+}
+
   assert.deepEqual(runtimeErrors, [], `Runtime/hydration errors: ${runtimeErrors.join("; ")}`);
   assert.deepEqual(serverErrors, [], `HTTP 5xx errors: ${serverErrors.join("; ")}`);
   console.log("CI_PLAYWRIGHT_SMOKE_PASS");
@@ -249,4 +505,5 @@ try {
   await browser.close();
   nextProc.kill();
   apiServer.close();
+  issuerServer.close();
 }

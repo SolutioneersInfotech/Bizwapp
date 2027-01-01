@@ -1,6 +1,7 @@
 // Pure app-session policy; never treat provider display claims as app authorization.
 export const LOGOUT_PENDING = "bw_logout_pending";
 export const SESSION_CHANGED = "bw_session_changed";
+export const AUTH_IDENTITY_KEY = "bw_verified_identity";
 export const AUTH_MODE = "bw_auth_mode";
 export type Mode = "oidc" | "legacy";
 export type ExplicitLegacyProof = { expectedUserId: string; bearer?: string };
@@ -9,8 +10,56 @@ export type ExplicitLegacyProof = { expectedUserId: string; bearer?: string };
 // changed by another tab is never forwarded before this tab re-verifies it.
 let confirmedLegacyBearer: string | null = null;
 let appRequestScope = 0;
-export function invalidateAppRequestScope() { return ++appRequestScope; }
+let verifiedAuthority: { revision: string; identity: string; browserGeneration: string | null } | null = null;
+let notifiedStaleMarker: string | null = null;
+let hadVerifiedAuthority = false;
+export function invalidateAppRequestScope() { verifiedAuthority = null; return ++appRequestScope; }
 export function currentAppRequestScope() { return appRequestScope; }
+export function readPublicGeneration(): string | null {
+  if (typeof document === "undefined") return null;
+  const found = document.cookie.split(";").map(value => value.trim()).find(value => value.startsWith("bw_oidc_public_generation="));
+  return found?.slice("bw_oidc_public_generation=".length) ?? null;
+}
+export function confirmAppRequestAuthority(revision: string, identity: string, browserGeneration = readPublicGeneration()) {
+  verifiedAuthority = { revision, identity, browserGeneration };
+  notifiedStaleMarker = null;
+  hadVerifiedAuthority = true;
+}
+export function currentAppAuthority(
+  storage: Pick<Storage, "getItem"> | null = typeof window === "undefined" ? null : window.localStorage,
+  browserGeneration: string | null = readPublicGeneration(),
+): boolean {
+  return Boolean(storage && storage.getItem(LOGOUT_PENDING) !== "1" && verifiedAuthority &&
+    storage.getItem(SESSION_CHANGED) === verifiedAuthority.revision &&
+    storage.getItem(AUTH_IDENTITY_KEY) === verifiedAuthority.identity && browserGeneration === verifiedAuthority.browserGeneration);
+}
+export function mustBlockStaleAppRequest(storage: Pick<Storage, "getItem"> | null = typeof window === "undefined" ? null : window.localStorage, browserGeneration: string | null = readPublicGeneration()) {
+  if (!storage) return false;
+  return storage.getItem(LOGOUT_PENDING) === "1" || (hadVerifiedAuthority && !currentAppAuthority(storage, browserGeneration));
+}
+
+export function requestAppAuthorityRecheck() {
+  if (typeof window === "undefined" || localStorage.getItem(LOGOUT_PENDING) === "1") return;
+  const marker = JSON.stringify([localStorage.getItem(AUTH_IDENTITY_KEY), localStorage.getItem(SESSION_CHANGED), readPublicGeneration()]);
+  if (marker === notifiedStaleMarker) return;
+  notifiedStaleMarker = marker;
+  window.dispatchEvent(new Event("bw:app-authority-changed"));
+}
+
+/** Browser-global marker contains only a one-way fingerprint, not token or subject. */
+export async function identityFingerprint(mode: Mode, canonicalId: string, subject?: string): Promise<string> {
+  const bytes = new TextEncoder().encode(JSON.stringify([mode, canonicalId, subject ?? null]));
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
+export function isExplicitSessionBootstrap(path: string, hasAuthorization = false): boolean {
+  let pathname: string;
+  try { pathname = new URL(path, "https://bizwapp.invalid").pathname; } catch { return false; }
+  if (pathname.startsWith("/api/auth/public/")) return true;
+  return /^\/api\/auth\/(login|signup|logout|forgot-password|reset-password|csrf-token|link-oidc|demo-request)$/i.test(pathname) ||
+    (hasAuthorization && pathname === "/api/auth/me");
+}
 export function confirmLegacyBearer(bearer: string | null) {
   confirmedLegacyBearer = bearer || null;
 }
@@ -28,7 +77,7 @@ export interface AppIdentity {
 }
 type Reply = { status: number; body?: unknown };
 type Outcome =
-  | { kind: "ready"; user: AppIdentity; mode: Mode; bearer: boolean }
+  | { kind: "ready"; user: AppIdentity; mode: Mode; bearer: boolean; subject?: string }
   | { kind: "anonymous" }
   | { kind: "blocked"; code: string }
   | { kind: "unavailable" };
@@ -71,7 +120,7 @@ function profileOutcome(reply: Reply, mode: Mode, bearer: boolean, expectedSubje
       return { kind: "blocked", code: "session_authority_mismatch" };
     }
     const user = canonicalUser(body.user);
-    return user ? { kind: "ready", user, mode, bearer } : { kind: "unavailable" };
+    return user ? { kind: "ready", user, mode, bearer, ...(mode === "oidc" ? { subject: expectedSubject } : {}) } : { kind: "unavailable" };
   }
   const code = record(reply.body).code;
   if (code === "social_link_required" || code === "email_not_verified") return { kind: "blocked", code };

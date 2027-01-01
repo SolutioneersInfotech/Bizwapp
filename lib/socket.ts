@@ -2,7 +2,7 @@ import { io, type Socket } from "socket.io-client";
 import { SOCKET_URL } from "@/lib/config";
 import { refreshOidcSession } from "@/lib/api";
 import { getActiveWorkspaceId } from "@/lib/workspace";
-import { getConfirmedLegacyBearer } from "@/lib/auth-session-policy";
+import { currentAppAuthority, currentAppRequestScope, getConfirmedLegacyBearer, requestAppAuthorityRecheck } from "@/lib/auth-session-policy";
 
 export interface AuthenticatedSocketOptions {
   workspaceId?: string | null;
@@ -19,10 +19,14 @@ export function createAuthenticatedSocket(
   options: AuthenticatedSocketOptions = {},
 ): Socket {
   const workspaceId = options.workspaceId ?? getActiveWorkspaceId();
+  const scope = currentAppRequestScope();
+  const current = () => currentAppRequestScope() === scope && currentAppAuthority();
 
-  const socket = io(SOCKET_URL, {
+  const socket: Socket = io(SOCKET_URL, {
     withCredentials: true,
+    autoConnect: false,
     auth: (callback) => {
+      if (!current()) { socket.disconnect(); requestAppAuthorityRecheck(); return; }
       const authPayload: Record<string, string> = {};
       const legacyToken = getConfirmedLegacyBearer();
       if (legacyToken) authPayload.token = legacyToken;
@@ -35,6 +39,7 @@ export function createAuthenticatedSocket(
   let attemptedRefresh = false;
 
   socket.on("connect", () => {
+    if (!current()) { socket.disconnect(); return; }
     attemptedRefresh = false;
     socket.emit("join", userId);
     if (workspaceId) {
@@ -43,8 +48,9 @@ export function createAuthenticatedSocket(
   });
 
   socket.on("session_expired", async () => {
+    if (!current()) { socket.disconnect(); return; }
     const refreshed = await refreshOidcSession();
-    if (refreshed) {
+    if (refreshed && current()) {
       socket.connect();
     } else {
       socket.disconnect();
@@ -53,11 +59,12 @@ export function createAuthenticatedSocket(
   });
 
   socket.on("connect_error", async (err) => {
+    if (!current()) { socket.disconnect(); return; }
     const msg = String(err?.message || "").toLowerCase();
     if (!attemptedRefresh && (msg.includes("unauthorized") || msg.includes("expired"))) {
       attemptedRefresh = true;
       const refreshed = await refreshOidcSession();
-      if (refreshed) {
+      if (refreshed && current()) {
         socket.connect();
         return;
       }
@@ -65,5 +72,6 @@ export function createAuthenticatedSocket(
     }
   });
 
+  if (current()) socket.connect();
   return socket;
 }

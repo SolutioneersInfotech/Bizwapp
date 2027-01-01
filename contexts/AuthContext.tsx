@@ -5,7 +5,7 @@ import { createContext, useContext, useState, useEffect, useCallback, useRef } f
 import type { AuthConfig } from "@/lib/types";
 import { setAuthToken, setWhatsAppAccessToken } from "@/lib/api";
 import { apiUrl } from "@/lib/config";
-import { AuthEpoch, AUTH_MODE, LOGOUT_PENDING, SESSION_CHANGED, canonicalUser, confirmedBrowserSignOut, currentAppRequestScope, invalidateAppRequestScope, mergeVerifiedProfile, resolveAppIdentity, safeIssuerLogout, type ExplicitLegacyProof, type Mode } from "@/lib/auth-session-policy";
+import { AuthEpoch, AUTH_IDENTITY_KEY, AUTH_MODE, LOGOUT_PENDING, SESSION_CHANGED, canonicalUser, confirmedBrowserSignOut, confirmAppRequestAuthority, currentAppAuthority, currentAppRequestScope, identityFingerprint, readPublicGeneration, invalidateAppRequestScope, mergeVerifiedProfile, resolveAppIdentity, safeIssuerLogout, type ExplicitLegacyProof, type Mode } from "@/lib/auth-session-policy";
 import { clearWorkspaceClientCaches, setActiveWorkspaceId } from "@/lib/workspace";
 import { useToast } from "@/hooks/use-toast";
 
@@ -96,8 +96,9 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   const verifySession = useCallback(async (isMounted: () => boolean = () => true, explicitLegacy?: ExplicitLegacyProof) => {
     const generation = epoch.current.begin();
     let sessionRevision = localStorage.getItem(SESSION_CHANGED);
+    const browserGeneration = readPublicGeneration();
     const activeGeneration = () => isMounted() && epoch.current.current(generation) && !closingSession.current;
-    const active = () => activeGeneration() && localStorage.getItem(LOGOUT_PENDING) !== "1" && localStorage.getItem(SESSION_CHANGED) === sessionRevision;
+    const active = () => activeGeneration() && localStorage.getItem(LOGOUT_PENDING) !== "1" && localStorage.getItem(SESSION_CHANGED) === sessionRevision && readPublicGeneration() === browserGeneration;
     setAuthToken("");
     setIsLoading(true);
     if (localStorage.getItem(LOGOUT_PENDING) === "1") {
@@ -128,6 +129,8 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       });
       if (!active()) return;
       if (result.kind === "ready") {
+        const identity = await identityFingerprint(result.mode, result.user.id, result.subject);
+        if (!active()) return;
         const bearer = explicitLegacy?.bearer ?? storedBearer;
         if (result.bearer && (!bearer || (!explicitLegacy && localStorage.getItem("token") !== bearer))) {
           applyUser(null);
@@ -142,12 +145,15 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
           localStorage.removeItem("token");
           setAuthToken("");
         }
-        applyUser(result.user, result.mode);
-        setAuthErrorCode(null);
-        if (explicitLegacy) {
+        const previousIdentity = localStorage.getItem(AUTH_IDENTITY_KEY);
+        if (explicitLegacy || previousIdentity !== identity || !sessionRevision) {
           sessionRevision = crypto.randomUUID();
+          localStorage.setItem(AUTH_IDENTITY_KEY, identity);
           localStorage.setItem(SESSION_CHANGED, sessionRevision);
         }
+        applyUser(result.user, result.mode);
+        confirmAppRequestAuthority(sessionRevision, identity, browserGeneration);
+        setAuthErrorCode(null);
       } else {
         applyUser(null);
         setAuthToken("");
@@ -158,8 +164,16 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
           setAuthErrorCode("social_link_required");
         } else setAuthErrorCode(result.kind === "blocked" ? result.code : "session_unavailable");
       }
+    } catch {
+      if (active()) { applyUser(null); setAuthToken(""); setAuthErrorCode("session_unavailable"); }
     } finally {
       if (active()) setIsLoading(false);
+      else if (activeGeneration() && localStorage.getItem(LOGOUT_PENDING) !== "1" && readPublicGeneration() !== browserGeneration) {
+        // A new callback cookie can arrive before the other tab publishes its
+        // validated identity revision. Recheck, never use the old account.
+        applyUser(null);
+        window.dispatchEvent(new Event("bw:app-authority-changed"));
+      }
     }
   }, [applyUser, clearLegacy]);
 
@@ -175,7 +189,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     }
     void verifySession(() => active);
     const storageChanged = (event: StorageEvent) => {
-      if (event.key === null || event.key === LOGOUT_PENDING || event.key === SESSION_CHANGED || event.key === AUTH_MODE || event.key === "token") {
+      if (event.key === null || event.key === LOGOUT_PENDING || event.key === SESSION_CHANGED || event.key === AUTH_IDENTITY_KEY || event.key === AUTH_MODE || event.key === "token") {
         // A different tab may have changed the account or grants even if the
         // canonical user id is unchanged. Invalidate this tab before rechecking.
         setAuthToken("");
@@ -183,15 +197,26 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         void verifySession(() => active);
       }
     };
+    const authorityChanged = () => {
+      if (!active) return;
+      setAuthToken("");
+      applyUser(null);
+      void verifySession(() => active);
+    };
+    const focused = () => { if (currentUser.current && !currentAppAuthority()) authorityChanged(); };
     const restored = (event: PageTransitionEvent) => {
       if (event.persisted) void verifySession(() => active);
     };
     window.addEventListener("storage", storageChanged);
     window.addEventListener("pageshow", restored);
+    window.addEventListener("bw:app-authority-changed", authorityChanged);
+    window.addEventListener("focus", focused);
     return () => {
       active = false; epoch.current.begin();
       window.removeEventListener("storage", storageChanged);
       window.removeEventListener("pageshow", restored);
+      window.removeEventListener("bw:app-authority-changed", authorityChanged);
+      window.removeEventListener("focus", focused);
     };
   }, [verifySession, applyUser]);
 
@@ -212,7 +237,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
 
   const updateOwnProfile = useCallback((profile: unknown, expectedScope: number): boolean => {
     if (closingSession.current || localStorage.getItem(LOGOUT_PENDING) === "1" ||
-        currentAppRequestScope() !== expectedScope || !currentUser.current || !currentMode.current) return false;
+        currentAppRequestScope() !== expectedScope || !currentAppAuthority() || !currentUser.current || !currentMode.current) return false;
     const next = mergeVerifiedProfile(currentUser.current, profile);
     if (!next) return false;
     // The server authenticated the profile PATCH. A same-scope display edit
@@ -276,6 +301,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       if (confirmed) {
         localStorage.removeItem(LOGOUT_PENDING);
         localStorage.removeItem(AUTH_MODE);
+        localStorage.removeItem(AUTH_IDENTITY_KEY);
         localStorage.setItem(SESSION_CHANGED, crypto.randomUUID());
         setAuthErrorCode(null);
         toast({ title: "Signed out", description: "Your browser session has been cleared." });

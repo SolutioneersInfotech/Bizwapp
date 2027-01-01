@@ -11,6 +11,12 @@ import {
   safeReturnTo,
   claimsToUser,
   pkceChallenge,
+  issueLogoutFence,
+  readLogoutFence,
+  issueSessionBinding,
+  readSessionBinding,
+  transactionMatchesFence,
+  randomToken,
 } from "../lib/server/oidc.ts";
 
 describe("B02-B Frontend OIDC & Auth Integration", () => {
@@ -54,6 +60,33 @@ describe("B02-B Frontend OIDC & Auth Integration", () => {
     assert.equal(verifyPayload(signed + "tamper"), null);
     assert.equal(verifyPayload("malformed"), null);
     assert.ok(pkceChallenge("verifier-123").length > 20);
+  });
+
+  it("rejects delayed credential and callback generations after logout, permits fresh explicit login", () => {
+    const absent = readLogoutFence(undefined);
+    assert.equal(absent.kind, "absent");
+    assert.equal(readSessionBinding(undefined, absent).allowed, true);
+    const before = issueSessionBinding("subject-a", null);
+    assert.equal(readSessionBinding(before, absent).allowed, true);
+    const signedFence = issueLogoutFence();
+    const fence = readLogoutFence(signedFence);
+    assert.equal(fence.kind, "valid");
+    assert.equal(readSessionBinding(before, fence).allowed, false);
+    assert.equal(readSessionBinding(undefined, fence).allowed, false);
+    assert.equal(transactionMatchesFence(null, fence), false);
+    assert.equal(transactionMatchesFence(undefined, fence), false);
+    assert.equal(transactionMatchesFence(fence.fingerprint, fence), true);
+    const fresh = issueSessionBinding("subject-b", fence.fingerprint);
+    assert.deepEqual(readSessionBinding(fresh, fence).binding.subject, "subject-b");
+    const nextFence = readLogoutFence(issueLogoutFence());
+    assert.equal(readSessionBinding(fresh, nextFence).allowed, false);
+    assert.equal(transactionMatchesFence(fence.fingerprint, nextFence), false);
+    for (const raw of [signedFence + "-tampered", signPayload({kind:"oidc-logout-fence",nonce:randomToken(32),exp:Date.now()-1})]) {
+      const invalid = readLogoutFence(raw);
+      assert.equal(invalid.kind, "invalid");
+      assert.equal(readSessionBinding(fresh, invalid).allowed, false);
+      assert.equal(transactionMatchesFence(fence.fingerprint, invalid), false);
+    }
   });
 
   it("prevents open redirects in safeReturnTo", () => {

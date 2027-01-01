@@ -3,6 +3,13 @@ import {
   ACCESS_COOKIE,
   ID_COOKIE,
   REFRESH_COOKIE,
+  TX_COOKIE,
+  LOGOUT_FENCE_COOKIE,
+  LOGOUT_FENCE_MAX_AGE,
+  SESSION_BINDING_COOKIE,
+  issueLogoutFence,
+  PUBLIC_GENERATION_COOKIE,
+  randomToken,
   oidcConfig,
   revokeRefreshToken,
   sessionCookieOptions,
@@ -36,7 +43,13 @@ export async function POST(req: NextRequest) {
   }
 
   const res = NextResponse.json({ ok: true, logoutUrl }, { headers: { "Cache-Control": "no-store" } });
-  for (const name of [ACCESS_COOKIE, REFRESH_COOKIE, ID_COOKIE]) {
+  // This fence outlives the refresh cookie and is independent of credentials.
+  // A late refresh/callback response may set old credential cookies, but cannot
+  // write this generation; subsequent session reads reject their binding.
+  res.cookies.set(LOGOUT_FENCE_COOKIE, issueLogoutFence(), sessionCookieOptions(LOGOUT_FENCE_MAX_AGE));
+  res.cookies.set(PUBLIC_GENERATION_COOKIE, randomToken(16), { ...sessionCookieOptions(LOGOUT_FENCE_MAX_AGE), httpOnly: false });
+  res.cookies.set(TX_COOKIE, "", { ...sessionCookieOptions(0), path: "/api/oidc" });
+  for (const name of [ACCESS_COOKIE, REFRESH_COOKIE, ID_COOKIE, SESSION_BINDING_COOKIE]) {
     res.cookies.set(name, "", { ...sessionCookieOptions(0), maxAge: 0 });
   }
   return res;

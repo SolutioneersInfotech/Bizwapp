@@ -24,7 +24,7 @@ function LoginFormInner() {
   const [error, setError] = useState("");
   const [isLoading, setIsLoading] = useState(false);
 
-  const signOutPending = authErrorCode === "sign_out_unconfirmed";
+  const signOutPending = authErrorCode === "sign_out_unconfirmed" || searchParams?.get("error") === "invalid_session_fence";
   const { mutate } = usePostData("/api/auth/logIn");
 
   useEffect(() => {
