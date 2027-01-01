@@ -26,13 +26,6 @@ export const dynamic = "force-dynamic";
 
 const ANON = { authenticated: false, user: null };
 
-function clearAll(res: NextResponse) {
-  for (const name of [ACCESS_COOKIE, REFRESH_COOKIE, ID_COOKIE, SESSION_BINDING_COOKIE]) {
-    res.cookies.set(name, "", { ...sessionCookieOptions(0), maxAge: 0 });
-  }
-  res.cookies.set(PUBLIC_CREDENTIAL_COOKIE, "", {...sessionCookieOptions(0),httpOnly:false});
-  return res;
-}
 
 /**
  * Returns the verified OIDC session (signature, issuer, audience, expiry checked
@@ -49,9 +42,12 @@ export async function GET(req: NextRequest) {
   const fence = readLogoutFence(req.cookies.get(LOGOUT_FENCE_COOKIE)?.value);
   const generation = readLoginGeneration(req.cookies.get(LOGIN_GENERATION_COOKIE)?.value, fence);
   const admitted = readSessionBinding(req.cookies.get(SESSION_BINDING_COOKIE)?.value, fence, generation);
-  const anonymous = () => clearAll(NextResponse.json(ANON, { headers: { "Cache-Control": "no-store" } }));
+  // Read-side denial must never delete shared credentials: another tab may
+  // complete a newer login before this response arrives. The independent
+  // fence/generation still rejects stale credentials; explicit logout clears them.
+  const anonymous = () => NextResponse.json(ANON, { headers: { "Cache-Control": "no-store" } });
   const unavailable = () => NextResponse.json({error:"session_unavailable"}, {status:503,headers:{"Cache-Control":"no-store"}});
-  if (fence.kind === "invalid") return clearAll(NextResponse.json({error:"invalid_session_fence"},{status:409,headers:{"Cache-Control":"no-store"}}));
+  if (fence.kind === "invalid") return NextResponse.json({error:"invalid_session_fence"},{status:409,headers:{"Cache-Control":"no-store"}});
   if (!admitted.allowed) return anonymous();
   const subjectMatches = (subject: unknown): subject is string => typeof subject === "string" && Boolean(subject) && (!admitted.binding || admitted.binding.subject === subject);
   const bind = (res: NextResponse, subject: string) => {
@@ -102,8 +98,7 @@ export async function GET(req: NextRequest) {
 
   if (!refresh) {
     if (accessFailure && !definitiveCredentialFailure(accessFailure)) return unavailable();
-    const res = NextResponse.json(ANON, { headers: { "Cache-Control": "no-store" } });
-    return access ? clearAll(res) : res;
+    return anonymous();
   }
 
   try {

@@ -28,11 +28,11 @@ let authorizationExchanges=0;
 let heldGrant = null;
 let issuerUnavailable=false;
 let releaseHeldGrant = null;
-function holdGrant(kind) {
+function holdGrant(kind, definitiveFailure=false) {
   let started, release;
   const arrived = new Promise(resolve=>{started=resolve;});
   const gate = new Promise(resolve=>{release=resolve;});
-  heldGrant={kind,started,gate};
+  heldGrant={kind,started,gate,definitiveFailure};
   releaseHeldGrant=release;
   return {arrived,release};
 }
@@ -97,6 +97,7 @@ const issuerServer = http.createServer(async (req,res)=>{
     }else return json(400,{error:"unsupported_grant_type"});
     if(heldGrant?.kind===grant){
       const pending=heldGrant;heldGrant=null;pending.started();await pending.gate;
+      if(pending.definitiveFailure) return json(400,{error:"invalid_grant"});
     }
     return json(200,await issueTokens(subject,nonce));
   }
@@ -391,6 +392,7 @@ let realPage;
 const boundedArrival=(p,label)=>new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(new Error(label+" did not reach mock token endpoint")),6000);p.then(()=>{clearTimeout(timer);resolve();},reject);});
 try {
   const getSession=()=>realContext.request.get(appBase+"/api/oidc/session");
+  const assertReadNoCookieWrite=response=>assert.equal(response.headersArray().filter(h=>h.name.toLowerCase()==="set-cookie").length,0);
   const signOut=()=>realContext.request.post(appBase+"/api/oidc/logout",{headers:{Origin:appBase}});
   const getLogin=()=>realContext.request.get(appBase+"/api/oidc/login?idp=google",{maxRedirects:0});
   const beginCallback=async()=>{
@@ -426,7 +428,8 @@ try {
   assert.ok((await realContext.cookies()).some(cookie=>cookie.name==="sol_access_token" && cookie.value));
   const rejectedRefresh=await getSession();
   assert.equal((await rejectedRefresh.json()).authenticated,false);
-  assert.equal((await realContext.cookies()).some(cookie=>cookie.name==="sol_access_token" && cookie.value),false);
+  assertReadNoCookieWrite(rejectedRefresh);
+  assert.ok((await realContext.cookies()).some(cookie=>cookie.name==="sol_access_token" && cookie.value));
 
   // Start authorization before logout; callback already exchanging its code
   // when another tab signs out. A late token response cannot outrun the fence.
@@ -439,8 +442,10 @@ try {
   callback.release();
   assert.equal((await lateCallback).status(),302);
   assert.ok((await realContext.cookies()).some(cookie=>cookie.name==="sol_access_token" && cookie.value));
-  assert.equal((await (await getSession()).json()).authenticated,false);
-  assert.equal((await realContext.cookies()).some(cookie=>cookie.name==="sol_access_token" && cookie.value),false);
+  const rejectedCallback=await getSession();
+  assert.equal((await rejectedCallback.json()).authenticated,false);
+  assertReadNoCookieWrite(rejectedCallback);
+  assert.ok((await realContext.cookies()).some(cookie=>cookie.name==="sol_access_token" && cookie.value));
 
   // A callback that has not started exchanging cannot consume a pre-logout transaction.
   const preLogoutCallback=await beginCallback();
@@ -451,7 +456,9 @@ try {
   assert.equal(authorizationExchanges,exchangeCount);
   // Invalid signed fence never authorizes a session and is recoverable by explicit logout.
   await realContext.addCookies([{name:"bw_oidc_logout_fence",value:"invalid-fence",url:appBase,httpOnly:true,secure:true,sameSite:"Lax"}]);
-  assert.equal((await getSession()).status(),409);
+  const invalidFence=await getSession();
+  assert.equal(invalidFence.status(),409);
+  assertReadNoCookieWrite(invalidFence);
   assert.ok((await getLogin()).headers().location.includes("error=invalid_session_fence"));
   assert.equal((await signOut()).status(),200);
 
@@ -478,7 +485,60 @@ try {
   assert.notEqual(marker("bw_oidc_public_generation"),marker("bw_oidc_public_credential_generation"));
   assert.equal((await (await getSession()).json()).authenticated,false);
 
-  // An old callback already exchanging under the previous login intent cannot
+  // Hold the actual mismatched-generation read response at the browser
+  // boundary, complete a newer callback, then deliver the stale HTTP reply.
+  const staleReadPage=await realContext.newPage();
+  try {
+    await staleReadPage.goto(appBase+"/login",{waitUntil:"networkidle"});
+    let arrived,release;
+    const gotRead=new Promise(resolve=>{arrived=resolve;});
+    const deliverRead=new Promise(resolve=>{release=resolve;});
+    await staleReadPage.route("**/api/oidc/session?stale-proof=1",async route=>{
+      const response=await route.fetch();
+      arrived(response);
+      await deliverRead;
+      await route.fulfill({response});
+    });
+    const delayedRead=staleReadPage.evaluate(async()=>await (await fetch("/api/oidc/session?stale-proof=1",{cache:"no-store"})).json());
+    const staleReply=await gotRead;
+    try {
+      assert.equal((await staleReply.json()).authenticated,false);
+      assertReadNoCookieWrite(staleReply);
+      nextOidcSubject="ci-oidc-beta";
+      const newerStart=await beginCallback();
+      assert.equal((await realContext.request.get(newerStart,{maxRedirects:0})).status(),302);
+      assert.equal((await (await getSession()).json()).user.id,"ci-oidc-beta");
+    } finally { release(); }
+    assert.equal((await delayedRead).authenticated,false);
+    assert.equal((await (await getSession()).json()).user.id,"ci-oidc-beta");
+  } finally { await staleReadPage.close(); }
+
+
+  // a new login. Read-side anonymous replies must not erase its cookies.
+  nextOidcSubject="ci-oidc-alpha";
+  const failingStart=await beginCallback();
+  assert.equal((await realContext.request.get(failingStart,{maxRedirects:0})).status(),302);
+  await realContext.clearCookies({name:"sol_access_token"});
+  const failedRefresh=holdGrant("refresh_token",true);
+  const lateFailure=realContext.request.get(appBase+"/api/oidc/session");
+  await boundedArrival(failedRefresh.arrived,"Held definitive refresh failure");
+  nextOidcSubject="ci-oidc-beta";
+  const freshStart=await beginCallback();
+  assert.equal((await realContext.request.get(freshStart,{maxRedirects:0})).status(),302);
+  const freshCookies=await realContext.cookies();
+  assert.equal((await (await getSession()).json()).user.id,"ci-oidc-beta");
+  failedRefresh.release();
+  const staleFailure=await lateFailure;
+  assert.equal((await staleFailure.json()).authenticated,false);
+  assertReadNoCookieWrite(staleFailure);
+  const afterFailure=await realContext.cookies();
+  for(const name of ["sol_access_token","sol_refresh_token","sol_id_token","bw_oidc_session_binding","bw_oidc_public_credential_generation"]){
+    assert.equal(afterFailure.find(c=>c.name===name)?.value,freshCookies.find(c=>c.name===name)?.value);
+  }
+  assert.equal((await (await getSession()).json()).user.id,"ci-oidc-beta");
+  console.log("CI_OIDC_STALE_READ_NO_COOKIE_DELETE_PASS");
+
+
   // outrun a newer explicit login under the same logout fence either.
   nextOidcSubject="ci-oidc-alpha";
   const earlierCallbackUrl=await beginCallback();
