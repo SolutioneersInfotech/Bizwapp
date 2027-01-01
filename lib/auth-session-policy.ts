@@ -5,6 +5,11 @@ export const AUTH_IDENTITY_KEY = "bw_verified_identity";
 export const GRAPH_OWNER_KEY = "bw_whatsapp_auth_owner";
 export const LEGACY_INTENT_KEY = "bw_legacy_auth_intent";
 export const LEGACY_INTENT_DONE_KEY = "bw_legacy_auth_intent_done";
+export const LEGACY_LAST_LAUNCH_KEY = "bw_legacy_last_launch";
+const LEGACY_REQUEST_PREFIX = "bw_legacy_request:";
+const LEGACY_UNCERTAIN_KEY = "bw_legacy_request_uncertain";
+const MAX_LEGACY_REQUEST_MARKERS = 16;
+type LegacyRequestStorage = Pick<Storage,"length"|"key"|"getItem"|"setItem"|"removeItem">;
 export const SIGNED_OUT_PENDING_IDENTITY = "signed-out-pending-legacy";
 export const DIRECT_GOOGLE_INTENT_KEY = "bw_direct_google_intent";
 export type DirectGoogleIntent = { id: string; previousGeneration: string | null; requiresChangedGeneration?: boolean };
@@ -38,6 +43,30 @@ export function confirmAppRequestAuthority(revision: string, identity: string, b
   verifiedAuthority = { revision, identity, browserGeneration };
   notifiedStaleMarker = null;
   hadVerifiedAuthority = true;
+}
+function outstandingLegacyKeys(storage: LegacyRequestStorage): string[] {
+  const keys: string[]=[];
+  for(let i=0;i<storage.length;i++){const key=storage.key(i); if(key?.startsWith(LEGACY_REQUEST_PREFIX)) keys.push(key);}
+  return keys;
+}
+export function trackLegacyRequest(intent: string, storage: LegacyRequestStorage = window.localStorage): void {
+  // Independent keys avoid losing an older overlapping request when another
+  // tab publishes a newer intent. Overflow is conservatively remembered.
+  const keys=outstandingLegacyKeys(storage);
+  if(storage.getItem(LEGACY_UNCERTAIN_KEY)==="1" || keys.length>=MAX_LEGACY_REQUEST_MARKERS) {
+    storage.setItem(LEGACY_UNCERTAIN_KEY,"1");
+    for(const key of keys) storage.removeItem(key);
+  } else storage.setItem(LEGACY_REQUEST_PREFIX+intent,"1");
+  storage.setItem(LEGACY_LAST_LAUNCH_KEY,intent);
+}
+export function settleLegacyRequest(intent: string, responseDelivered: boolean, storage: LegacyRequestStorage = window.localStorage): void {
+  // Network/ambiguous failure is not proof that no Set-Cookie can arrive.
+  // Keep one bounded uncertainty marker rather than unbounded stale records.
+  if(!responseDelivered) storage.setItem(LEGACY_UNCERTAIN_KEY,"1");
+  storage.removeItem(LEGACY_REQUEST_PREFIX+intent);
+}
+export function hasOutstandingLegacyRequests(storage: LegacyRequestStorage = window.localStorage): boolean {
+  return storage.getItem(LEGACY_UNCERTAIN_KEY)==="1" || outstandingLegacyKeys(storage).length>0;
 }
 export function pendingLegacyIntent(storage: Pick<Storage, "getItem"> | null = typeof window === "undefined" ? null : window.localStorage): string | null {
   const started=storage?.getItem(LEGACY_INTENT_KEY) ?? null;

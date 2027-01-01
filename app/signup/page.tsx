@@ -7,7 +7,7 @@ import Link from "next/link";
 import { AlertCircle, Eye, EyeOff, Loader2 } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { useToast } from "@/hooks/use-toast";
-import usePostData from "@/hooks/api/usePostData";
+import { useLegacyAuthPostData } from "@/hooks/api/usePostData";
 import { AuthSplitLayout } from "@/components/auth/AuthSplitLayout";
 import { SocialAuthButtons } from "@/components/auth/SocialAuthButtons";
 
@@ -52,7 +52,7 @@ export default function SignupPage() {
 
   const signOutPending = authErrorCode === "sign_out_unconfirmed";
   const legacyPending = authErrorCode === "legacy_sign_in_pending" || authErrorCode === "session_authority_mismatch";
-  const { mutate } = usePostData<SignupPayload>("/api/auth/signup");
+  const { mutate } = useLegacyAuthPostData<SignupPayload>("/api/auth/signup");
 
   const handleSignup = (e: React.FormEvent) => {
     e.preventDefault();
@@ -85,13 +85,13 @@ export default function SignupPage() {
     if (!intent) { setError("Clear the previous browser session before trying again."); return; }
     setIsLoading(true);
     mutate(
-      {
+      { payload: {
         firstName: firstName.trim(),
         lastName: lastName.trim(),
         email: email.trim().toLowerCase(),
         phone: cleanPhone,
         password,
-      },
+      }, intent },
       {
         onSuccess: async (data) => {
           try {

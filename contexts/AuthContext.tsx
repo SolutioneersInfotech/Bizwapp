@@ -5,7 +5,7 @@ import { createContext, useContext, useState, useEffect, useCallback, useRef } f
 import type { AuthConfig } from "@/lib/types";
 import { setAuthToken, setWhatsAppAccessToken } from "@/lib/api";
 import { apiUrl } from "@/lib/config";
-import { AuthEpoch, AUTH_IDENTITY_KEY, AUTH_MODE, GRAPH_OWNER_KEY, LEGACY_INTENT_KEY, LEGACY_INTENT_DONE_KEY, LOGOUT_PENDING, SESSION_CHANGED, canonicalUser, canAdoptVerifiedIdentity, canCompleteDirectGoogle, directGoogleIntentFor, readLegacyPublicGeneration, confirmedBrowserSignOut, confirmAppRequestAuthority, currentAppAuthority, currentAppRequestScope, graphConfigBelongsToIdentity, identityAfterConfirmedLogout, identityFingerprint, pendingLegacyIntent, readPublicGeneration, invalidateAppRequestScope, mergeVerifiedProfile, resolveAppIdentity, safeIssuerLogout, type ExplicitLegacyProof, type Mode } from "@/lib/auth-session-policy";
+import { AuthEpoch, AUTH_IDENTITY_KEY, AUTH_MODE, GRAPH_OWNER_KEY, LEGACY_INTENT_KEY, LEGACY_INTENT_DONE_KEY, LEGACY_LAST_LAUNCH_KEY, LOGOUT_PENDING, SESSION_CHANGED, canonicalUser, canAdoptVerifiedIdentity, canCompleteDirectGoogle, directGoogleIntentFor, readLegacyPublicGeneration, confirmedBrowserSignOut, confirmAppRequestAuthority, currentAppAuthority, currentAppRequestScope, graphConfigBelongsToIdentity, identityAfterConfirmedLogout, identityFingerprint, hasOutstandingLegacyRequests, trackLegacyRequest, settleLegacyRequest, pendingLegacyIntent, readPublicGeneration, invalidateAppRequestScope, mergeVerifiedProfile, resolveAppIdentity, safeIssuerLogout, type ExplicitLegacyProof, type Mode } from "@/lib/auth-session-policy";
 import { clearWorkspaceClientCaches, setActiveWorkspaceId } from "@/lib/workspace";
 import { useToast } from "@/hooks/use-toast";
 
@@ -280,6 +280,10 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   const beginLegacyAuth = useCallback((): string | null => {
     if (closingSession.current || localStorage.getItem(LOGOUT_PENDING) === "1") return null;
     const intent = crypto.randomUUID();
+    try {
+      trackLegacyRequest(intent);
+      if (localStorage.getItem(LOGOUT_PENDING) === "1") { settleLegacyRequest(intent,true); return null; }
+    } catch { return null; }
     // Publish before the login/signup request can change the shared legacy cookie.
     // A completion for another/older intent can never release this one.
     localStorage.setItem(LEGACY_INTENT_KEY, intent);
@@ -357,6 +361,8 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
 
   const logout = useCallback(async () => {
     if (closingSession.current) return;
+    const launchBefore = localStorage.getItem(LEGACY_LAST_LAUNCH_KEY);
+    const outstandingBefore = Boolean(pendingLegacyIntent()) || hasOutstandingLegacyRequests();
     closingSession.current = true;
     epoch.current.begin();
     localStorage.setItem(LOGOUT_PENDING, "1");
@@ -386,7 +392,8 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       setIsLoading(false);
       if (confirmed) {
         const startedIntent = localStorage.getItem(LEGACY_INTENT_KEY);
-        const tombstone = identityAfterConfirmedLogout(localStorage.getItem(AUTH_IDENTITY_KEY), Boolean(pendingLegacyIntent()));
+        const canceledLegacy = outstandingBefore || hasOutstandingLegacyRequests() || Boolean(pendingLegacyIntent()) || localStorage.getItem(LEGACY_LAST_LAUNCH_KEY) !== launchBefore;
+        const tombstone = identityAfterConfirmedLogout(localStorage.getItem(AUTH_IDENTITY_KEY), canceledLegacy);
         if (startedIntent) localStorage.setItem(LEGACY_INTENT_DONE_KEY, startedIntent);
         localStorage.removeItem(AUTH_MODE);
         if (tombstone) localStorage.setItem(AUTH_IDENTITY_KEY, tombstone);

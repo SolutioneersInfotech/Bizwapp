@@ -5,7 +5,7 @@ import { useSearchParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import Image from "next/image";
 import { AlertCircle } from "lucide-react";
-import { apiFetch } from "@/lib/api";
+import { submitTrackedLegacyRequest } from "@/lib/api";
 import { useAuth } from "@/contexts/AuthContext";
 import { mapAuthErrorParam } from "@/lib/auth-providers";
 
@@ -31,7 +31,7 @@ function AuthCallbackInner() {
 
     const intent=beginLegacyAuth();
     if (!intent) { setError("Clear the previous browser session before signing in again."); return; }
-    apiFetch<{ user: any }>("/api/auth/me", {
+    submitTrackedLegacyRequest<{user:any}>("/api/auth/me",intent,{
       method: "GET",
       headers: { Authorization: `Bearer ${token}` },
     })

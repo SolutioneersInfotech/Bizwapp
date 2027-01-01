@@ -180,7 +180,7 @@ const apiServer = http.createServer((req, res) => {
       const body=JSON.parse(raw||"{}");
       if(body.identifier==="fail@bizwapp.test"){res.writeHead(401);return res.end(JSON.stringify({message:"Invalid credentials."}));}
       const beta=body.identifier==="legacy-beta@bizwapp.test";
-      if(beta && heldLegacyLogin){const hold=heldLegacyLogin;heldLegacyLogin=null;hold.started();await hold.gate;}
+      if(heldLegacyLogin && (heldLegacyLogin.identifier ? heldLegacyLogin.identifier===body.identifier : beta)){const hold=heldLegacyLogin;heldLegacyLogin=null;hold.started();await hold.gate;}
       const token=beta?"ci_beta_jwt":"ci_jwt";
       res.setHeader("Set-Cookie", [`token=${token}; Path=/; HttpOnly; SameSite=Lax`,`bw_legacy_public_generation=${randomUUID()}; Path=/; SameSite=Lax`]);
       return res.end(JSON.stringify({ success: true, token, user: beta?{id:"legacy-account-b",email:"legacy-beta@bizwapp.test",firstName:"Legacy",lastName:"Beta"}:{ id:"u1",email:"ci@bizwapp.test",firstName:"CI",lastName:"Owner" } }));
@@ -711,6 +711,52 @@ try {
     releaseDirect?.();
     heldDirectGoogle=null;
     await directContext.close();
+  }
+
+
+  // A superseded request can still write a late cookie even when the latest
+  // explicit intent has already completed before the user signs out.
+  const supersededContext=await browser.newContext({viewport:{width:1440,height:900}});
+  let releaseOlder;
+  try {
+    const older=await supersededContext.newPage();
+    const newer=await supersededContext.newPage();
+    const submit=async(p,identifier)=>{
+      await p.fill('input[placeholder="name@company.com"]',identifier);
+      await p.fill('input[type="password"]',"Password!123");
+      await p.click('button[type="submit"]');
+    };
+    await older.goto(appBase+"/login",{waitUntil:"networkidle"});
+    let started;
+    const arrival=new Promise(resolve=>{started=resolve;});
+    const gate=new Promise(resolve=>{releaseOlder=resolve;});
+    heldLegacyLogin={identifier:"ci@bizwapp.test",started,gate};
+    const oldResponse=older.waitForResponse(res=>res.url().toLowerCase().endsWith("/api/auth/login")&&res.status()===200);
+    await submit(older,"ci@bizwapp.test");
+    await boundedArrival(arrival,"Held superseded password");
+    await newer.goto(appBase+"/login",{waitUntil:"networkidle"});
+    await submit(newer,"legacy-beta@bizwapp.test");
+    await newer.waitForURL("**/dashboard");
+    await newer.getByRole("button",{name:"User profile menu"}).filter({hasText:"Legacy Beta"}).waitFor();
+    assert.equal(await newer.evaluate(()=>localStorage.getItem("bw_legacy_auth_intent")===localStorage.getItem("bw_legacy_auth_intent_done")),true);
+    assert.ok(await newer.evaluate(()=>Object.keys(localStorage).some(k=>k.startsWith("bw_legacy_request:"))));
+    await newer.getByRole("button",{name:"User profile menu"}).click();
+    await newer.getByRole("menuitem",{name:"Sign Out"}).click();
+    await newer.waitForFunction(()=>localStorage.getItem("bw_verified_identity")==="signed-out-pending-legacy" && localStorage.getItem("bw_logout_pending")===null);
+    releaseOlder();await oldResponse;
+    assert.ok((await supersededContext.cookies()).some(cookie=>cookie.name==="token" && cookie.value==="ci_jwt"));
+    await newer.goto(appBase+"/dashboard",{waitUntil:"networkidle"});
+    await newer.waitForSelector("text=Account access could not be verified");
+    assert.equal(await newer.getByRole("button",{name:"User profile menu"}).count(),0);
+    assert.equal(await newer.evaluate(()=>localStorage.getItem("bw_verified_identity")),"signed-out-pending-legacy");
+    await newer.goto(appBase+"/login",{waitUntil:"networkidle"});
+    await submit(newer,"legacy-beta@bizwapp.test");
+    await newer.waitForURL("**/dashboard");
+    await newer.getByRole("button",{name:"User profile menu"}).filter({hasText:"Legacy Beta"}).waitFor();
+    console.log("CI_LEGACY_SUPERSEDED_LOGOUT_PASS");
+  } finally {
+    releaseOlder?.();heldLegacyLogin=null;
+    await supersededContext.close();
   }
 
   assert.deepEqual(runtimeErrors, [], `Runtime/hydration errors: ${runtimeErrors.join("; ")}`);

@@ -1,7 +1,7 @@
 import axios from "axios";
 import { API_BASE_URL, apiUrl } from "./config";
 import { getActiveWorkspaceId, setActiveWorkspaceId } from "./workspace";
-import { AUTH_IDENTITY_KEY, GRAPH_OWNER_KEY, confirmLegacyBearer, currentAppAuthority, currentAppRequestScope, getConfirmedLegacyBearer, graphConfigBelongsToIdentity, isExplicitSessionBootstrap, mustBlockStaleAppRequest, requestAppAuthorityRecheck, LOGOUT_PENDING } from "./auth-session-policy";
+import { AUTH_IDENTITY_KEY, GRAPH_OWNER_KEY, confirmLegacyBearer, currentAppAuthority, currentAppRequestScope, getConfirmedLegacyBearer, graphConfigBelongsToIdentity, isExplicitSessionBootstrap, mustBlockStaleAppRequest, requestAppAuthorityRecheck, pendingLegacyIntent, settleLegacyRequest, LOGOUT_PENDING } from "./auth-session-policy";
 
 export const backendApi = axios.create({
   baseURL: API_BASE_URL,
@@ -109,6 +109,24 @@ export async function apiFetch<T = any>(
   }
 
   return response.json();
+}
+
+/** Exact-request settlement runs in the network promise, not a component
+ * callback that may disappear when another tab changes account. */
+export async function submitTrackedLegacyRequest<T>(path: string, intent: string, options: RequestInit): Promise<T> {
+  if (typeof window === "undefined" || localStorage.getItem(LOGOUT_PENDING)==="1" || pendingLegacyIntent()!==intent) {
+    if (typeof window !== "undefined") settleLegacyRequest(intent,true); // never sent
+    throw new Error("The sign-in attempt is no longer current.");
+  }
+  try {
+    const response=await apiFetch<T>(path,options);
+    settleLegacyRequest(intent,true);
+    return response;
+  } catch(error) {
+    const delivered=Boolean(error && typeof error==="object" && "status" in error && typeof error.status==="number");
+    settleLegacyRequest(intent,delivered);
+    throw error;
+  }
 }
 
 // Legacy WhatsApp Cloud API client kept for backward compatibility

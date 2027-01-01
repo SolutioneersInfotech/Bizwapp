@@ -6,7 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { AlertCircle, Eye, EyeOff, Loader2 } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
-import usePostData from "@/hooks/api/usePostData";
+import { useLegacyAuthPostData } from "@/hooks/api/usePostData";
 import { AuthSplitLayout } from "@/components/auth/AuthSplitLayout";
 import { SocialAuthButtons } from "@/components/auth/SocialAuthButtons";
 import { mapAuthErrorParam } from "@/lib/auth-providers";
@@ -26,7 +26,7 @@ function LoginFormInner() {
 
   const signOutPending = authErrorCode === "sign_out_unconfirmed" || searchParams?.get("error") === "invalid_session_fence";
   const legacyPending = authErrorCode === "legacy_sign_in_pending" || authErrorCode === "session_authority_mismatch";
-  const { mutate } = usePostData("/api/auth/logIn");
+  const { mutate } = useLegacyAuthPostData("/api/auth/logIn");
 
   useEffect(() => {
     const errParam = searchParams?.get("error") ?? null;
@@ -58,7 +58,7 @@ function LoginFormInner() {
     setIsLoading(true);
 
     mutate(
-      { identifier: trimmedId, password, rememberMe },
+      { payload: { identifier: trimmedId, password, rememberMe }, intent },
       {
         onSuccess: async (data) => {
           try {

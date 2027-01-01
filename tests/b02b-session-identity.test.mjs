@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { AuthEpoch, AUTH_IDENTITY_KEY, AUTH_MODE, LEGACY_INTENT_KEY, LEGACY_INTENT_DONE_KEY, LOGOUT_PENDING, SESSION_CHANGED, confirmAppRequestAuthority, currentAppAuthority, mustBlockStaleAppRequest, pendingLegacyIntent, identityFingerprint, isExplicitSessionBootstrap, confirmLegacyBearer, getConfirmedLegacyBearer, graphConfigBelongsToIdentity, invalidateAppRequestScope, currentAppRequestScope, canonicalUser, canAdoptVerifiedIdentity, canCompleteDirectGoogle, identityAfterConfirmedLogout, SIGNED_OUT_PENDING_IDENTITY, mergeVerifiedProfile, confirmedBrowserSignOut, resolveAppIdentity, safeAppReturnTo, safeIssuerLogout } from "../lib/auth-session-policy.ts";
+import { AuthEpoch, AUTH_IDENTITY_KEY, AUTH_MODE, LEGACY_INTENT_KEY, LEGACY_INTENT_DONE_KEY, LOGOUT_PENDING, SESSION_CHANGED, confirmAppRequestAuthority, currentAppAuthority, mustBlockStaleAppRequest, pendingLegacyIntent, trackLegacyRequest, settleLegacyRequest, hasOutstandingLegacyRequests, LEGACY_LAST_LAUNCH_KEY, identityFingerprint, isExplicitSessionBootstrap, confirmLegacyBearer, getConfirmedLegacyBearer, graphConfigBelongsToIdentity, invalidateAppRequestScope, currentAppRequestScope, canonicalUser, canAdoptVerifiedIdentity, canCompleteDirectGoogle, identityAfterConfirmedLogout, SIGNED_OUT_PENDING_IDENTITY, mergeVerifiedProfile, confirmedBrowserSignOut, resolveAppIdentity, safeAppReturnTo, safeIssuerLogout } from "../lib/auth-session-policy.ts";
 
 const anon = {status:200,body:{authenticated:false}};
 const oidc = {status:200,body:{authenticated:true,user:{id:"issuer-display",email:"ci@example.test"}}};
@@ -206,4 +206,32 @@ test("direct Google recovery requires explicit intent, backend marked method, an
   const marked={...legacyProfile,body:{...legacyProfile.body,sessionAuthority:{type:"legacy",method:"google-direct"}}};
   const result=await resolveAppIdentity(deps({readOidc:async()=>anon,readProfile:async()=>marked}));
   assert.equal(result.method,"google-direct");
+});
+
+
+test("superseded outstanding legacy HTTP request survives newer completed intent",()=>{
+  const map=new Map();
+  const storage={get length(){return map.size},key:i=>Array.from(map.keys())[i]??null,getItem:k=>map.get(k)??null,setItem:(k,v)=>map.set(k,v),removeItem:k=>map.delete(k)};
+  trackLegacyRequest("A",storage); storage.setItem(LEGACY_INTENT_KEY,"A");
+  trackLegacyRequest("B",storage); storage.setItem(LEGACY_INTENT_KEY,"B");
+  settleLegacyRequest("B",true,storage); storage.setItem(LEGACY_INTENT_DONE_KEY,"B");
+  assert.equal(pendingLegacyIntent(storage),null);
+  assert.equal(storage.getItem(LEGACY_LAST_LAUNCH_KEY),"B");
+  assert.equal(hasOutstandingLegacyRequests(storage),true);
+  assert.equal(identityAfterConfirmedLogout("prior",hasOutstandingLegacyRequests(storage)),SIGNED_OUT_PENDING_IDENTITY);
+  settleLegacyRequest("A",true,storage);
+  assert.equal(hasOutstandingLegacyRequests(storage),false);
+});
+test("legacy request tracking remains bounded and ambiguous response remains uncertain",()=>{
+  const map=new Map();
+  const storage={get length(){return map.size},key:i=>Array.from(map.keys())[i]??null,getItem:k=>map.get(k)??null,setItem:(k,v)=>map.set(k,v),removeItem:k=>map.delete(k)};
+  trackLegacyRequest("lost",storage);settleLegacyRequest("lost",false,storage);
+  for(let i=0;i<32;i++){trackLegacyRequest(String(i),storage);settleLegacyRequest(String(i),true,storage);}
+  assert.equal(hasOutstandingLegacyRequests(storage),true);
+  assert.ok(map.size<=18);
+  assert.equal(canAdoptVerifiedIdentity("legacy","new",SIGNED_OUT_PENDING_IDENTITY,true),true);
+  const overflow=new Map();
+  const s={get length(){return overflow.size},key:i=>Array.from(overflow.keys())[i]??null,getItem:k=>overflow.get(k)??null,setItem:(k,v)=>overflow.set(k,v),removeItem:k=>overflow.delete(k)};
+  for(let i=0;i<32;i++)trackLegacyRequest(String(i),s);
+  assert.ok(overflow.size<=18);assert.equal(hasOutstandingLegacyRequests(s),true);
 });
