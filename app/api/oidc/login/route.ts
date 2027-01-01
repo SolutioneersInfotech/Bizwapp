@@ -70,6 +70,7 @@ export async function GET(req: NextRequest) {
     sameSite: "lax",
     path: "/api/oidc",
     maxAge: 600,
+    ...(c.cookieDomain ? { domain: c.cookieDomain } : {}),
   });
   return res;
 }

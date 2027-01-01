@@ -36,7 +36,11 @@ export async function GET(req: NextRequest) {
   const origin = req.nextUrl.origin;
   const fail = (code: string) => {
     const res = NextResponse.redirect(new URL(`/login?error=${code}`, origin));
-    res.cookies.set(TX_COOKIE, "", { path: "/api/oidc", maxAge: 0 });
+    res.cookies.set(TX_COOKIE, "", {
+      path: "/api/oidc",
+      maxAge: 0,
+      ...(c.cookieDomain ? { domain: c.cookieDomain } : {}),
+    });
     return res;
   };
 
@@ -71,7 +75,11 @@ export async function GET(req: NextRequest) {
     if (tokens.refresh_token) {
       res.cookies.set(REFRESH_COOKIE, tokens.refresh_token, sessionCookieOptions(30 * 86400));
     }
-    res.cookies.set(TX_COOKIE, "", { path: "/api/oidc", maxAge: 0 });
+    res.cookies.set(TX_COOKIE, "", {
+      path: "/api/oidc",
+      maxAge: 0,
+      ...(c.cookieDomain ? { domain: c.cookieDomain } : {}),
+    });
     return res;
   } catch {
     return fail("provider_error");
