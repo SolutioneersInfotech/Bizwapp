@@ -5,6 +5,9 @@ export const AUTH_IDENTITY_KEY = "bw_verified_identity";
 export const GRAPH_OWNER_KEY = "bw_whatsapp_auth_owner";
 export const LEGACY_INTENT_KEY = "bw_legacy_auth_intent";
 export const LEGACY_INTENT_DONE_KEY = "bw_legacy_auth_intent_done";
+export const SIGNED_OUT_PENDING_IDENTITY = "signed-out-pending-legacy";
+export const DIRECT_GOOGLE_INTENT_KEY = "bw_direct_google_intent";
+export type DirectGoogleIntent = { id: string; previousGeneration: string | null; requiresChangedGeneration?: boolean };
 export const AUTH_MODE = "bw_auth_mode";
 export type Mode = "oidc" | "legacy";
 export type ExplicitLegacyProof = { expectedUserId: string; bearer?: string; intent?: string };
@@ -18,10 +21,15 @@ let notifiedStaleMarker: string | null = null;
 let hadVerifiedAuthority = false;
 export function invalidateAppRequestScope() { verifiedAuthority = null; return ++appRequestScope; }
 export function currentAppRequestScope() { return appRequestScope; }
+function readNonsecretCookie(name: string): string | null {
+  if (typeof document === "undefined") return null;
+  const item=document.cookie.split(";").map(value=>value.trim()).find(value=>value.startsWith(name+"="));
+  return item?.slice(name.length+1) ?? null;
+}
+export function readLegacyPublicGeneration(): string | null { return readNonsecretCookie("bw_legacy_public_generation"); }
 export function readPublicGeneration(): string | null {
   if (typeof document === "undefined") return null;
-  const values = document.cookie.split(";").map(value => value.trim());
-  const marker = (name: string) => values.find(value => value.startsWith(name+"="))?.slice(name.length+1) ?? null;
+  const marker = readNonsecretCookie;
   // Both current login generation and the generation of the last credential
   // write must match the tab admission. Late responses can only change the second.
   return JSON.stringify([marker("bw_oidc_public_generation"),marker("bw_oidc_public_credential_generation"),marker("bw_legacy_public_generation")]);
@@ -34,6 +42,31 @@ export function confirmAppRequestAuthority(revision: string, identity: string, b
 export function pendingLegacyIntent(storage: Pick<Storage, "getItem"> | null = typeof window === "undefined" ? null : window.localStorage): string | null {
   const started=storage?.getItem(LEGACY_INTENT_KEY) ?? null;
   return started && storage?.getItem(LEGACY_INTENT_DONE_KEY)!==started ? started : null;
+}
+export function beginDirectGoogleIntent(): boolean {
+  if (typeof window === "undefined" || localStorage.getItem(LOGOUT_PENDING)==="1") return false;
+  const id=crypto.randomUUID();
+  const intent: DirectGoogleIntent={id,previousGeneration:readLegacyPublicGeneration(),requiresChangedGeneration:Boolean(localStorage.getItem(AUTH_IDENTITY_KEY))};
+  localStorage.setItem(DIRECT_GOOGLE_INTENT_KEY,JSON.stringify(intent));
+  localStorage.setItem(LEGACY_INTENT_KEY,id);
+  localStorage.setItem(SESSION_CHANGED,crypto.randomUUID());
+  return true;
+}
+export function directGoogleIntentFor(id: string | null): DirectGoogleIntent | null {
+  if (!id || typeof window === "undefined") return null;
+  try {
+    const intent=JSON.parse(localStorage.getItem(DIRECT_GOOGLE_INTENT_KEY)||"null") as DirectGoogleIntent | null;
+    return intent?.id===id && (intent.previousGeneration===null || typeof intent.previousGeneration==="string") ? intent : null;
+  } catch { return null; }
+}
+export function canCompleteDirectGoogle(intent: DirectGoogleIntent, verifiedMethod: unknown, currentGeneration: string | null): boolean {
+  if (verifiedMethod!=="google-direct") return false;
+  // Host-only API cookies are not always readable by www. For an ordinary
+  // logged-out recovery with no prior identity, the backend marked method
+  // is already verified against the exact browser generation. A tombstone
+  // or prior account requires a positively different visible marker.
+  if (intent.requiresChangedGeneration===false && intent.previousGeneration===null && currentGeneration===null) return true;
+  return Boolean(currentGeneration) && currentGeneration!==intent.previousGeneration;
 }
 export function currentAppAuthority(
   storage: Pick<Storage, "getItem"> | null = typeof window === "undefined" ? null : window.localStorage,
@@ -70,6 +103,12 @@ export function canAdoptVerifiedIdentity(mode: Mode, fingerprint: string, priorF
   return mode === "oidc" || explicitLegacy || !priorFingerprint || priorFingerprint === fingerprint;
 }
 
+export function identityAfterConfirmedLogout(previous: string | null, cancelledPendingLegacy: boolean): string | null {
+  // Cookie-only legacy responses ordered after logout are not proof of a new
+  // explicit login. Retain the tombstone even across repeated clear attempts.
+  return cancelledPendingLegacy || previous===SIGNED_OUT_PENDING_IDENTITY ? SIGNED_OUT_PENDING_IDENTITY : null;
+}
+
 export function graphConfigBelongsToIdentity(owner: string | null, verifiedIdentity: string | null): boolean {
   return Boolean(owner && verifiedIdentity && owner === verifiedIdentity);
 }
@@ -98,7 +137,7 @@ export interface AppIdentity {
 }
 type Reply = { status: number; body?: unknown };
 type Outcome =
-  | { kind: "ready"; user: AppIdentity; mode: Mode; bearer: boolean; subject?: string }
+  | { kind: "ready"; user: AppIdentity; mode: Mode; bearer: boolean; subject?: string; method?: "google-direct" }
   | { kind: "anonymous" }
   | { kind: "blocked"; code: string }
   | { kind: "unavailable" };
@@ -141,7 +180,7 @@ function profileOutcome(reply: Reply, mode: Mode, bearer: boolean, expectedSubje
       return { kind: "blocked", code: "session_authority_mismatch" };
     }
     const user = canonicalUser(body.user);
-    return user ? { kind: "ready", user, mode, bearer, ...(mode === "oidc" ? { subject: expectedSubject } : {}) } : { kind: "unavailable" };
+    return user ? { kind: "ready", user, mode, bearer, ...(mode === "oidc" ? { subject: expectedSubject } : {}), ...(mode === "legacy" && authority.method === "google-direct" ? {method:"google-direct" as const} : {}) } : { kind: "unavailable" };
   }
   const code = record(reply.body).code;
   if (code === "social_link_required" || code === "email_not_verified") return { kind: "blocked", code };

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { AuthEpoch, AUTH_IDENTITY_KEY, AUTH_MODE, LEGACY_INTENT_KEY, LEGACY_INTENT_DONE_KEY, LOGOUT_PENDING, SESSION_CHANGED, confirmAppRequestAuthority, currentAppAuthority, mustBlockStaleAppRequest, pendingLegacyIntent, identityFingerprint, isExplicitSessionBootstrap, confirmLegacyBearer, getConfirmedLegacyBearer, graphConfigBelongsToIdentity, invalidateAppRequestScope, currentAppRequestScope, canonicalUser, canAdoptVerifiedIdentity, mergeVerifiedProfile, confirmedBrowserSignOut, resolveAppIdentity, safeAppReturnTo, safeIssuerLogout } from "../lib/auth-session-policy.ts";
+import { AuthEpoch, AUTH_IDENTITY_KEY, AUTH_MODE, LEGACY_INTENT_KEY, LEGACY_INTENT_DONE_KEY, LOGOUT_PENDING, SESSION_CHANGED, confirmAppRequestAuthority, currentAppAuthority, mustBlockStaleAppRequest, pendingLegacyIntent, identityFingerprint, isExplicitSessionBootstrap, confirmLegacyBearer, getConfirmedLegacyBearer, graphConfigBelongsToIdentity, invalidateAppRequestScope, currentAppRequestScope, canonicalUser, canAdoptVerifiedIdentity, canCompleteDirectGoogle, identityAfterConfirmedLogout, SIGNED_OUT_PENDING_IDENTITY, mergeVerifiedProfile, confirmedBrowserSignOut, resolveAppIdentity, safeAppReturnTo, safeIssuerLogout } from "../lib/auth-session-policy.ts";
 
 const anon = {status:200,body:{authenticated:false}};
 const oidc = {status:200,body:{authenticated:true,user:{id:"issuer-display",email:"ci@example.test"}}};
@@ -182,4 +182,28 @@ test("a late legacy cookie cannot silently replace the last validated account",(
   assert.equal(canAdoptVerifiedIdentity("legacy","alpha",null,false),true);
   assert.equal(canAdoptVerifiedIdentity("legacy","alpha","beta",true),true);
   assert.equal(canAdoptVerifiedIdentity("oidc","alpha","beta",false),true);
+});
+
+test("confirmed logout during a pending legacy request keeps a non-authority tombstone",()=>{
+  assert.equal(identityAfterConfirmedLogout("alpha",false),null);
+  const tombstone=identityAfterConfirmedLogout("alpha",true);
+  assert.equal(tombstone,SIGNED_OUT_PENDING_IDENTITY);
+  assert.equal(identityAfterConfirmedLogout(tombstone,false),tombstone);
+  assert.equal(canAdoptVerifiedIdentity("legacy","late-alpha",tombstone,false),false);
+  assert.equal(canAdoptVerifiedIdentity("legacy","new-explicit",tombstone,true),true);
+  assert.equal(canAdoptVerifiedIdentity("oidc","fresh-oidc",tombstone,false),true);
+});
+
+test("direct Google recovery requires explicit intent, backend marked method, and new public generation",async()=>{
+  const intent={id:"direct-1",previousGeneration:"before"};
+  assert.equal(canCompleteDirectGoogle(intent,undefined,"after"),false);
+  assert.equal(canCompleteDirectGoogle(intent,"google-direct","before"),false);
+  assert.equal(canCompleteDirectGoogle(intent,"google-direct",null),false);
+  assert.equal(canCompleteDirectGoogle(intent,"google-direct","after"),true);
+  assert.equal(canCompleteDirectGoogle({id:"ordinary",previousGeneration:null,requiresChangedGeneration:false},"google-direct",null),true);
+  assert.equal(canCompleteDirectGoogle({id:"tombstone",previousGeneration:null,requiresChangedGeneration:true},"google-direct",null),false);
+  assert.equal(canCompleteDirectGoogle({id:"ordinary",previousGeneration:null,requiresChangedGeneration:false},undefined,null),false);
+  const marked={...legacyProfile,body:{...legacyProfile.body,sessionAuthority:{type:"legacy",method:"google-direct"}}};
+  const result=await resolveAppIdentity(deps({readOidc:async()=>anon,readProfile:async()=>marked}));
+  assert.equal(result.method,"google-direct");
 });

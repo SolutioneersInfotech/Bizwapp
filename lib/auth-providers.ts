@@ -1,4 +1,5 @@
 import { apiUrl } from "@/lib/config";
+import { beginDirectGoogleIntent } from "@/lib/auth-session-policy";
 
 export type AuthProviderId = "google" | "apple" | "facebook";
 
@@ -48,7 +49,7 @@ export function startSocialAuth(
     window.location.assign(url.toString());
     return;
   }
-  if (provider === "google" && discovery.legacyGoogle) {
+  if (provider === "google" && discovery.legacyGoogle && beginDirectGoogleIntent()) {
     window.location.assign(apiUrl("/api/auth/auth/google"));
   }
 }

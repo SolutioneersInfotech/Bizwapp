@@ -5,7 +5,7 @@ import { createContext, useContext, useState, useEffect, useCallback, useRef } f
 import type { AuthConfig } from "@/lib/types";
 import { setAuthToken, setWhatsAppAccessToken } from "@/lib/api";
 import { apiUrl } from "@/lib/config";
-import { AuthEpoch, AUTH_IDENTITY_KEY, AUTH_MODE, GRAPH_OWNER_KEY, LEGACY_INTENT_KEY, LEGACY_INTENT_DONE_KEY, LOGOUT_PENDING, SESSION_CHANGED, canonicalUser, canAdoptVerifiedIdentity, confirmedBrowserSignOut, confirmAppRequestAuthority, currentAppAuthority, currentAppRequestScope, graphConfigBelongsToIdentity, identityFingerprint, pendingLegacyIntent, readPublicGeneration, invalidateAppRequestScope, mergeVerifiedProfile, resolveAppIdentity, safeIssuerLogout, type ExplicitLegacyProof, type Mode } from "@/lib/auth-session-policy";
+import { AuthEpoch, AUTH_IDENTITY_KEY, AUTH_MODE, GRAPH_OWNER_KEY, LEGACY_INTENT_KEY, LEGACY_INTENT_DONE_KEY, LOGOUT_PENDING, SESSION_CHANGED, canonicalUser, canAdoptVerifiedIdentity, canCompleteDirectGoogle, directGoogleIntentFor, readLegacyPublicGeneration, confirmedBrowserSignOut, confirmAppRequestAuthority, currentAppAuthority, currentAppRequestScope, graphConfigBelongsToIdentity, identityAfterConfirmedLogout, identityFingerprint, pendingLegacyIntent, readPublicGeneration, invalidateAppRequestScope, mergeVerifiedProfile, resolveAppIdentity, safeIssuerLogout, type ExplicitLegacyProof, type Mode } from "@/lib/auth-session-policy";
 import { clearWorkspaceClientCaches, setActiveWorkspaceId } from "@/lib/workspace";
 import { useToast } from "@/hooks/use-toast";
 
@@ -126,6 +126,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     const generation = epoch.current.begin();
     let sessionRevision = localStorage.getItem(SESSION_CHANGED);
     let admittedIntent = pendingLegacyIntent();
+    const directIntent = explicitLegacy ? null : directGoogleIntentFor(admittedIntent);
     const browserGeneration = readPublicGeneration();
     const activeGeneration = () => isMounted() && epoch.current.current(generation) && !closingSession.current;
     const active = () => activeGeneration() && localStorage.getItem(LOGOUT_PENDING) !== "1" && localStorage.getItem(SESSION_CHANGED) === sessionRevision && readPublicGeneration() === browserGeneration && pendingLegacyIntent() === admittedIntent;
@@ -138,7 +139,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       }
       return false;
     }
-    if (admittedIntent && explicitLegacy?.intent !== admittedIntent) {
+    if (admittedIntent && explicitLegacy?.intent !== admittedIntent && !directIntent) {
       if (activeGeneration()) {
         applyUser(null); setAuthErrorCode("legacy_sign_in_pending"); setIsLoading(false);
       }
@@ -151,8 +152,8 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       const result = await resolveAppIdentity({
         readOidc: () => readReply("/api/oidc/session"),
         readProfile: bearer => readReply(apiUrl("/api/auth/me"), bearer),
-        lastMode,
-        legacyBearer: storedBearer,
+        lastMode: directIntent ? null : lastMode,
+        legacyBearer: directIntent ? null : storedBearer,
         explicitLegacy,
         current: active,
         onOidc: () => {
@@ -168,7 +169,12 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       if (result.kind === "ready") {
         const identity = await identityFingerprint(result.mode, result.user.id, result.subject);
         if (!active()) return false;
-        if ((explicitLegacy && result.user.id !== explicitLegacy.expectedUserId) || !canAdoptVerifiedIdentity(result.mode, identity, localStorage.getItem(AUTH_IDENTITY_KEY), Boolean(explicitLegacy))) {
+        if (directIntent && (result.mode !== "legacy" || !canCompleteDirectGoogle({...directIntent,requiresChangedGeneration:directIntent.requiresChangedGeneration!==false || Boolean(localStorage.getItem(AUTH_IDENTITY_KEY))}, result.method, readLegacyPublicGeneration()))) {
+          applyUser(null);
+          setAuthErrorCode("legacy_sign_in_pending");
+          return false;
+        }
+        if ((explicitLegacy && result.user.id !== explicitLegacy.expectedUserId) || !canAdoptVerifiedIdentity(result.mode, identity, localStorage.getItem(AUTH_IDENTITY_KEY), Boolean(explicitLegacy || directIntent))) {
           applyUser(null);
           setAuthErrorCode("session_authority_mismatch");
           return false;
@@ -188,15 +194,16 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
           setAuthToken("");
         }
         const previousIdentity = localStorage.getItem(AUTH_IDENTITY_KEY);
-        if (explicitLegacy || previousIdentity !== identity || !sessionRevision) {
+        if (explicitLegacy || directIntent || previousIdentity !== identity || !sessionRevision) {
           sessionRevision = crypto.randomUUID();
           localStorage.setItem(AUTH_IDENTITY_KEY, identity);
           localStorage.setItem(SESSION_CHANGED, sessionRevision);
         }
-        if (explicitLegacy?.intent) {
+        const completedIntent = explicitLegacy?.intent ?? directIntent?.id;
+        if (completedIntent) {
           // Complete only this intent. Never remove/overwrite a newer start.
-          if (pendingLegacyIntent() !== explicitLegacy.intent) return false;
-          localStorage.setItem(LEGACY_INTENT_DONE_KEY, explicitLegacy.intent);
+          if (pendingLegacyIntent() !== completedIntent) return false;
+          localStorage.setItem(LEGACY_INTENT_DONE_KEY, completedIntent);
           admittedIntent = null;
           if (pendingLegacyIntent()) return false;
         }
@@ -379,9 +386,11 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       setIsLoading(false);
       if (confirmed) {
         const startedIntent = localStorage.getItem(LEGACY_INTENT_KEY);
+        const tombstone = identityAfterConfirmedLogout(localStorage.getItem(AUTH_IDENTITY_KEY), Boolean(pendingLegacyIntent()));
         if (startedIntent) localStorage.setItem(LEGACY_INTENT_DONE_KEY, startedIntent);
         localStorage.removeItem(AUTH_MODE);
-        localStorage.removeItem(AUTH_IDENTITY_KEY);
+        if (tombstone) localStorage.setItem(AUTH_IDENTITY_KEY, tombstone);
+        else localStorage.removeItem(AUTH_IDENTITY_KEY);
         localStorage.setItem(SESSION_CHANGED, crypto.randomUUID());
         localStorage.removeItem(LOGOUT_PENDING);
         setAuthErrorCode(null);

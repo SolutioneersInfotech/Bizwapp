@@ -151,6 +151,7 @@ let profileAttempts = 0;
 let heldBetaProfile = null;
 let heldLegacyLogin = null;
 let heldLegacyBetaProfile = null;
+let heldDirectGoogle = null;
 let onboardingDismissed = false;
 let existingProfileBio = "Retained biography from fixture";
 const profileBodies=[];
@@ -167,6 +168,11 @@ const apiServer = http.createServer((req, res) => {
   res.setHeader("Content-Type", "application/json");
   const url = req.url || "";
   if (url.includes("/public/pricing-catalog")) return res.end(JSON.stringify({ success: true, data: mockCatalog }));
+  if (url === "/api/auth/auth/google" && req.method === "GET") {
+    const send=()=>{res.setHeader("Set-Cookie", ["token=ci_google_jwt; Path=/; HttpOnly; SameSite=Lax",`bw_legacy_public_generation=${randomUUID()}; Path=/; SameSite=Lax`]);res.writeHead(302,{Location:appBase+"/dashboard"});res.end();};
+    if(heldDirectGoogle){const hold=heldDirectGoogle;heldDirectGoogle=null;hold.started();void hold.gate.then(send);return;}
+    return send();
+  }
   if (url.toLowerCase().includes("/api/auth/login")) {
     let raw="";
     req.on("data",chunk=>{raw+=chunk;});
@@ -212,6 +218,7 @@ const apiServer = http.createServer((req, res) => {
     const bearer=(req.headers.authorization||"").startsWith("Bearer ")?req.headers.authorization.slice(7):null;
     const cookie=(req.headers.cookie||"").split(";").map(x=>x.trim()).find(x=>x.startsWith("token="))?.slice(6);
     const credential=bearer || (!profileRequiresBearer?cookie:null);
+    if(credential==="ci_google_jwt") return res.end(JSON.stringify({success:true,sessionAuthority:{type:"legacy",method:"google-direct"},user:{id:"legacy-google-account",email:"legacy-google@bizwapp.test",firstName:"Legacy",lastName:"Google"}}));
     if (credential!=="ci_jwt" && credential!=="ci_beta_jwt") { res.writeHead(401); return res.end(JSON.stringify({code:"unauthorized"})); }
     if(credential==="ci_beta_jwt") {
       const result=()=>res.end(JSON.stringify({success:true,sessionAuthority:{type:"legacy"},user:{id:"legacy-account-b",email:"legacy-beta@bizwapp.test",firstName:"Legacy",lastName:"Beta"}}));
@@ -626,6 +633,84 @@ try {
     releaseLogin?.();releaseProfile?.();
     heldLegacyLogin=null;heldLegacyBetaProfile=null;
     await legacyContext.close();
+  }
+
+
+  // Logout while an ordinary password response is already in flight: the
+  // backend token may still arrive, but the browser must not adopt it silently.
+  const logoutRaceContext=await browser.newContext({viewport:{width:1440,height:900}});
+  let releaseLatePassword;
+  try {
+    const pendingPage=await logoutRaceContext.newPage();
+    const clearingPage=await logoutRaceContext.newPage();
+    await pendingPage.goto(appBase+"/login",{waitUntil:"networkidle"});
+    let started;
+    const arrived=new Promise(resolve=>{started=resolve;});
+    const gate=new Promise(resolve=>{releaseLatePassword=resolve;});
+    heldLegacyLogin={started,gate};
+    await pendingPage.fill('input[placeholder="name@company.com"]',"legacy-beta@bizwapp.test");
+    await pendingPage.fill('input[type="password"]',"Password!123");
+    const lateResponse=pendingPage.waitForResponse(res=>res.url().toLowerCase().endsWith("/api/auth/login")&&res.status()===200);
+    await pendingPage.click('button[type="submit"]');
+    await boundedArrival(arrived,"Held password across logout");
+    await clearingPage.goto(appBase+"/login",{waitUntil:"networkidle"});
+    await clearingPage.getByRole("button",{name:"Clear previous attempt"}).click();
+    await clearingPage.waitForFunction(()=>localStorage.getItem("bw_verified_identity")==="signed-out-pending-legacy" && localStorage.getItem("bw_logout_pending")===null);
+    releaseLatePassword();
+    await lateResponse;
+    assert.ok((await logoutRaceContext.cookies()).some(cookie=>cookie.name==="token" && cookie.value==="ci_beta_jwt"));
+    await clearingPage.goto(appBase+"/dashboard",{waitUntil:"networkidle"});
+    await clearingPage.waitForSelector("text=Account access could not be verified");
+    assert.equal(await clearingPage.getByRole("button",{name:"User profile menu"}).count(),0);
+    assert.equal(await clearingPage.evaluate(()=>localStorage.getItem("bw_verified_identity")),"signed-out-pending-legacy");
+    // Fresh explicit password login acknowledges a new intent and may recover.
+    await clearingPage.goto(appBase+"/login",{waitUntil:"networkidle"});
+    await clearingPage.fill('input[placeholder="name@company.com"]',"legacy-beta@bizwapp.test");
+    await clearingPage.fill('input[type="password"]',"Password!123");
+    await clearingPage.click('button[type="submit"]');
+    await clearingPage.waitForURL("**/dashboard");
+    await clearingPage.getByRole("button",{name:"User profile menu"}).filter({hasText:"Legacy Beta"}).waitFor();
+    assert.notEqual(await clearingPage.evaluate(()=>localStorage.getItem("bw_verified_identity")),"signed-out-pending-legacy");
+    console.log("CI_LEGACY_LOGOUT_TOMBSTONE_PASS");
+  } finally {
+    releaseLatePassword?.();
+    heldLegacyLogin=null;
+    await logoutRaceContext.close();
+  }
+
+
+  // Historical direct-Google recovery after the narrow tombstone needs both
+  // a user-initiated direct intent and the backend's verified marked method.
+  const directContext=await browser.newContext({viewport:{width:1440,height:900}});
+  let releaseDirect;
+  try {
+    const recovery=await directContext.newPage();
+    await recovery.route("**/api/oidc/providers",route=>route.fulfill({status:200,contentType:"application/json",body:JSON.stringify({oidc:false,providers:["google"],legacyGoogle:true})}));
+    await recovery.goto(appBase+"/login",{waitUntil:"networkidle"});
+    await recovery.evaluate(()=>localStorage.setItem("bw_verified_identity","signed-out-pending-legacy"));
+    await recovery.reload({waitUntil:"networkidle"});
+    let directStarted;
+    const directArrival=new Promise(resolve=>{directStarted=resolve;});
+    const directGate=new Promise(resolve=>{releaseDirect=resolve;});
+    heldDirectGoogle={started:directStarted,gate:directGate};
+    const click=recovery.getByRole("button",{name:"Continue with Google"}).click();
+    await boundedArrival(directArrival,"Held marked legacy Google recovery");
+    // The explicit Google intent alone must NOT admit a late password cookie.
+    await directContext.addCookies([{name:"token",value:"ci_beta_jwt",url:appBase,httpOnly:true,sameSite:"Lax"},{name:"bw_legacy_public_generation",value:randomUUID(),url:appBase,httpOnly:false,sameSite:"Lax"}]);
+    const watch=await directContext.newPage();
+    await watch.goto(appBase+"/dashboard",{waitUntil:"networkidle"});
+    await watch.waitForSelector("text=A sign-in attempt is in progress or could not be confirmed.");
+    assert.equal(await watch.getByRole("button",{name:"User profile menu"}).count(),0);
+    releaseDirect();await click;
+    await recovery.waitForURL("**/dashboard");
+    await recovery.getByRole("button",{name:"User profile menu"}).filter({hasText:"Legacy Google"}).waitFor();
+    assert.equal(await recovery.evaluate(()=>localStorage.getItem("bw_legacy_auth_intent")===localStorage.getItem("bw_legacy_auth_intent_done")),true);
+    assert.notEqual(await recovery.evaluate(()=>localStorage.getItem("bw_verified_identity")),"signed-out-pending-legacy");
+    console.log("CI_LEGACY_DIRECT_RECOVERY_PASS");
+  } finally {
+    releaseDirect?.();
+    heldDirectGoogle=null;
+    await directContext.close();
   }
 
   assert.deepEqual(runtimeErrors, [], `Runtime/hydration errors: ${runtimeErrors.join("; ")}`);
