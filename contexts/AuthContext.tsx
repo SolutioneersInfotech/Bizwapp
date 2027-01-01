@@ -5,7 +5,7 @@ import { createContext, useContext, useState, useEffect, useCallback, useRef } f
 import type { AuthConfig } from "@/lib/types";
 import { setAuthToken, setWhatsAppAccessToken } from "@/lib/api";
 import { apiUrl } from "@/lib/config";
-import { AuthEpoch, AUTH_IDENTITY_KEY, AUTH_MODE, GRAPH_OWNER_KEY, LOGOUT_PENDING, SESSION_CHANGED, canonicalUser, confirmedBrowserSignOut, confirmAppRequestAuthority, currentAppAuthority, currentAppRequestScope, graphConfigBelongsToIdentity, identityFingerprint, readPublicGeneration, invalidateAppRequestScope, mergeVerifiedProfile, resolveAppIdentity, safeIssuerLogout, type ExplicitLegacyProof, type Mode } from "@/lib/auth-session-policy";
+import { AuthEpoch, AUTH_IDENTITY_KEY, AUTH_MODE, GRAPH_OWNER_KEY, LEGACY_INTENT_KEY, LEGACY_INTENT_DONE_KEY, LOGOUT_PENDING, SESSION_CHANGED, canonicalUser, canAdoptVerifiedIdentity, confirmedBrowserSignOut, confirmAppRequestAuthority, currentAppAuthority, currentAppRequestScope, graphConfigBelongsToIdentity, identityFingerprint, pendingLegacyIntent, readPublicGeneration, invalidateAppRequestScope, mergeVerifiedProfile, resolveAppIdentity, safeIssuerLogout, type ExplicitLegacyProof, type Mode } from "@/lib/auth-session-policy";
 import { clearWorkspaceClientCaches, setActiveWorkspaceId } from "@/lib/workspace";
 import { useToast } from "@/hooks/use-toast";
 
@@ -32,7 +32,8 @@ interface AuthContextType {
   isLoading: boolean;
   scopeEpoch: number;
   login: (config: AuthConfig) => Promise<void>;
-  setSession: (user: AppUser, token?: string) => void;
+  beginLegacyAuth: () => string | null;
+  setSession: (user: AppUser, token?: string, intent?: string) => Promise<boolean>;
   refreshSession: () => Promise<void>;
   updateOwnProfile: (profile: unknown, expectedScope: number) => boolean;
   logout: () => Promise<void>;
@@ -124,9 +125,10 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   const verifySession = useCallback(async (isMounted: () => boolean = () => true, explicitLegacy?: ExplicitLegacyProof) => {
     const generation = epoch.current.begin();
     let sessionRevision = localStorage.getItem(SESSION_CHANGED);
+    let admittedIntent = pendingLegacyIntent();
     const browserGeneration = readPublicGeneration();
     const activeGeneration = () => isMounted() && epoch.current.current(generation) && !closingSession.current;
-    const active = () => activeGeneration() && localStorage.getItem(LOGOUT_PENDING) !== "1" && localStorage.getItem(SESSION_CHANGED) === sessionRevision && readPublicGeneration() === browserGeneration;
+    const active = () => activeGeneration() && localStorage.getItem(LOGOUT_PENDING) !== "1" && localStorage.getItem(SESSION_CHANGED) === sessionRevision && readPublicGeneration() === browserGeneration && pendingLegacyIntent() === admittedIntent;
     setAuthToken("");
     setIsLoading(true);
     if (localStorage.getItem(LOGOUT_PENDING) === "1") {
@@ -134,7 +136,13 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         clearLegacy(); applyUser(null);
         setAuthErrorCode("sign_out_unconfirmed"); setIsLoading(false);
       }
-      return;
+      return false;
+    }
+    if (admittedIntent && explicitLegacy?.intent !== admittedIntent) {
+      if (activeGeneration()) {
+        applyUser(null); setAuthErrorCode("legacy_sign_in_pending"); setIsLoading(false);
+      }
+      return false;
     }
     const stored = localStorage.getItem(AUTH_MODE);
     const lastMode: Mode | null = stored === "oidc" || stored === "legacy" ? stored : null;
@@ -156,15 +164,20 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
           localStorage.setItem(AUTH_MODE, "oidc");
         },
       });
-      if (!active()) return;
+      if (!active()) return false;
       if (result.kind === "ready") {
         const identity = await identityFingerprint(result.mode, result.user.id, result.subject);
-        if (!active()) return;
+        if (!active()) return false;
+        if ((explicitLegacy && result.user.id !== explicitLegacy.expectedUserId) || !canAdoptVerifiedIdentity(result.mode, identity, localStorage.getItem(AUTH_IDENTITY_KEY), Boolean(explicitLegacy))) {
+          applyUser(null);
+          setAuthErrorCode("session_authority_mismatch");
+          return false;
+        }
         const bearer = explicitLegacy?.bearer ?? storedBearer;
         if (result.bearer && (!bearer || (!explicitLegacy && localStorage.getItem("token") !== bearer))) {
           applyUser(null);
           setAuthErrorCode("session_unavailable");
-          return;
+          return false;
         }
         localStorage.setItem(AUTH_MODE, result.mode);
         if (result.bearer && bearer) {
@@ -180,22 +193,32 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
           localStorage.setItem(AUTH_IDENTITY_KEY, identity);
           localStorage.setItem(SESSION_CHANGED, sessionRevision);
         }
+        if (explicitLegacy?.intent) {
+          // Complete only this intent. Never remove/overwrite a newer start.
+          if (pendingLegacyIntent() !== explicitLegacy.intent) return false;
+          localStorage.setItem(LEGACY_INTENT_DONE_KEY, explicitLegacy.intent);
+          admittedIntent = null;
+          if (pendingLegacyIntent()) return false;
+        }
         applyUser(result.user, result.mode);
         confirmAppRequestAuthority(sessionRevision, identity, browserGeneration);
         restoreOwnedGraphConfig(identity);
         setAuthErrorCode(null);
+        return true;
       } else {
         applyUser(null);
         setAuthToken("");
         if (result.kind === "anonymous") {
           clearLegacy();
-          setAuthErrorCode(null);
+          setAuthErrorCode(admittedIntent ? "legacy_sign_in_pending" : null);
+        } else if (admittedIntent) {
+          setAuthErrorCode("legacy_sign_in_pending");
         } else if (result.kind === "blocked" && result.code === "social_link_required") {
           setAuthErrorCode("social_link_required");
         } else setAuthErrorCode(result.kind === "blocked" ? result.code : "session_unavailable");
       }
     } catch {
-      if (active()) { applyUser(null); setAuthToken(""); setAuthErrorCode("session_unavailable"); }
+      if (active()) { applyUser(null); setAuthToken(""); setAuthErrorCode(admittedIntent ? "legacy_sign_in_pending" : "session_unavailable"); }
     } finally {
       if (active()) setIsLoading(false);
       else if (activeGeneration() && localStorage.getItem(LOGOUT_PENDING) !== "1" && readPublicGeneration() !== browserGeneration) {
@@ -205,6 +228,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         window.dispatchEvent(new Event("bw:app-authority-changed"));
       }
     }
+    return false;
   }, [applyUser, clearLegacy, restoreOwnedGraphConfig]);
 
   useEffect(() => {
@@ -213,7 +237,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     // identity has been verified by both BFF and backend.
     void verifySession(() => active);
     const storageChanged = (event: StorageEvent) => {
-      if (event.key === null || event.key === LOGOUT_PENDING || event.key === SESSION_CHANGED || event.key === AUTH_IDENTITY_KEY || event.key === AUTH_MODE || event.key === "token") {
+      if (event.key === null || event.key === LOGOUT_PENDING || event.key === SESSION_CHANGED || event.key === AUTH_IDENTITY_KEY || event.key === LEGACY_INTENT_KEY || event.key === LEGACY_INTENT_DONE_KEY || event.key === AUTH_MODE || event.key === "token") {
         // A different tab may have changed the account or grants even if the
         // canonical user id is unchanged. Invalidate this tab before rechecking.
         setAuthToken("");
@@ -244,19 +268,47 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     };
   }, [verifySession, applyUser]);
 
-  const refreshSession = useCallback(() => verifySession(), [verifySession]);
+  const refreshSession = useCallback(async () => { await verifySession(); }, [verifySession]);
 
-  const setSession = useCallback((nextUser: AppUser, token?: string) => {
-    if (closingSession.current || localStorage.getItem(LOGOUT_PENDING) === "1") return;
+  const beginLegacyAuth = useCallback((): string | null => {
+    if (closingSession.current || localStorage.getItem(LOGOUT_PENDING) === "1") return null;
+    const intent = crypto.randomUUID();
+    // Publish before the login/signup request can change the shared legacy cookie.
+    // A completion for another/older intent can never release this one.
+    localStorage.setItem(LEGACY_INTENT_KEY, intent);
+    localStorage.setItem(SESSION_CHANGED, crypto.randomUUID());
+    epoch.current.begin();
+    setAuthToken("");
+    // Close access immediately, but keep the initiating public form/mutation
+    // mounted until its exact intent-specific response is validated. Private
+    // providers cannot render without a verified user; the eventual confirmed
+    // identity remounts the scoped query providers.
+    if (currentUser.current) invalidateAppRequestScope();
+    currentUser.current = null;
+    currentMode.current = null;
+    setUser(null);
+    setIsAuthenticated(false);
+    setWhatsAppAccessToken("");
+    setAuthConfig(null);
+    setActiveWorkspaceId(null);
+    clearWorkspaceClientCaches();
+    localStorage.removeItem("user");
+    setAuthErrorCode("legacy_sign_in_pending");
+    setIsLoading(false);
+    return intent;
+  }, []);
+
+  const setSession = useCallback(async (nextUser: AppUser, token?: string, intent?: string): Promise<boolean> => {
+    if (closingSession.current || localStorage.getItem(LOGOUT_PENDING) === "1" || !intent || pendingLegacyIntent() !== intent) return false;
     const verified = canonicalUser(nextUser);
     if (!verified) throw new Error("Invalid account session");
     epoch.current.begin();
     clearLegacy();
     applyUser(null);
-    setAuthErrorCode(null);
-    // No persisted bearer/default header before the exact account has been
-    // independently checked. A verified OIDC cookie still takes precedence.
-    void verifySession(() => true, { expectedUserId: verified.id, bearer: token });
+    setAuthErrorCode("legacy_sign_in_pending");
+    // No persisted bearer/default header before exact account and intent have
+    // been independently checked. A different issuer cookie cannot complete it.
+    return verifySession(() => true, { expectedUserId: verified.id, bearer: token, intent });
   }, [applyUser, clearLegacy, verifySession]);
 
   const updateOwnProfile = useCallback((profile: unknown, expectedScope: number): boolean => {
@@ -326,10 +378,12 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       closingSession.current = false;
       setIsLoading(false);
       if (confirmed) {
-        localStorage.removeItem(LOGOUT_PENDING);
+        const startedIntent = localStorage.getItem(LEGACY_INTENT_KEY);
+        if (startedIntent) localStorage.setItem(LEGACY_INTENT_DONE_KEY, startedIntent);
         localStorage.removeItem(AUTH_MODE);
         localStorage.removeItem(AUTH_IDENTITY_KEY);
         localStorage.setItem(SESSION_CHANGED, crypto.randomUUID());
+        localStorage.removeItem(LOGOUT_PENDING);
         setAuthErrorCode(null);
         toast({ title: "Signed out", description: "Your browser session has been cleared." });
         window.location.replace(issuerLogout || "/login");
@@ -361,6 +415,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         isLoading,
         scopeEpoch,
         login,
+        beginLegacyAuth,
         setSession,
         refreshSession,
         updateOwnProfile,

@@ -61,8 +61,13 @@ export function AppShellProviders({ children }: { children: React.ReactNode }) {
           <p>Your local workspace is closed. Retry sign-out to clear the browser session.</p>
           <button type="button" onClick={() => void logout()} className="rounded-lg bg-primary px-4 py-2 text-primary-foreground">Retry sign-out</button>
         </>}
+        {!isLoading && authErrorCode === "legacy_sign_in_pending" && <>
+          <p>A sign-in attempt is in progress or could not be confirmed. No workspace information is displayed.</p>
+          <Link href="/login" className="underline">Sign in again</Link>
+          <button type="button" onClick={() => void logout()} className="ml-3 underline">Clear previous attempt</button>
+        </>}
         {!isLoading && authErrorCode === "social_link_required" && <Link href="/auth/link-account" className="underline">Link your existing BizWapp account</Link>}
-        {!isLoading && authErrorCode && authErrorCode !== "sign_out_unconfirmed" && authErrorCode !== "social_link_required" && <>
+        {!isLoading && authErrorCode && authErrorCode !== "sign_out_unconfirmed" && authErrorCode !== "social_link_required" && authErrorCode !== "legacy_sign_in_pending" && <>
           <p>{authErrorCode === "email_not_verified" ? "Verify your email before continuing." : "Your workspace authorization could not be confirmed. No workspace information is displayed."}</p>
           <button type="button" onClick={() => void refreshSession()} className="rounded-lg bg-primary px-4 py-2 text-primary-foreground">Retry session</button>
           <button type="button" onClick={() => void logout()} className="ml-3 underline">Sign out</button>

@@ -12,7 +12,7 @@ import { mapAuthErrorParam } from "@/lib/auth-providers";
 function AuthCallbackInner() {
   const searchParams = useSearchParams();
   const router = useRouter();
-  const { setSession } = useAuth();
+  const { beginLegacyAuth, setSession } = useAuth();
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -29,18 +29,20 @@ function AuthCallbackInner() {
       return;
     }
 
+    const intent=beginLegacyAuth();
+    if (!intent) { setError("Clear the previous browser session before signing in again."); return; }
     apiFetch<{ user: any }>("/api/auth/me", {
       method: "GET",
       headers: { Authorization: `Bearer ${token}` },
     })
-      .then((data) => {
-        setSession(data.user, token);
-        router.replace("/dashboard");
+      .then(async (data) => {
+        if (await setSession(data.user, token, intent)) router.replace("/dashboard");
+        else setError("Authentication could not be confirmed. Please sign in again.");
       })
       .catch(() => {
         setError("Authentication failed. Please sign in again.");
       });
-  }, [searchParams, router, setSession]);
+  }, [searchParams, router, beginLegacyAuth, setSession]);
 
   if (error) {
     return (

@@ -149,6 +149,8 @@ let profileAuthority = {type:"legacy"};
 let profileWrites = 0;
 let profileAttempts = 0;
 let heldBetaProfile = null;
+let heldLegacyLogin = null;
+let heldLegacyBetaProfile = null;
 let onboardingDismissed = false;
 let existingProfileBio = "Retained biography from fixture";
 const profileBodies=[];
@@ -166,12 +168,22 @@ const apiServer = http.createServer((req, res) => {
   const url = req.url || "";
   if (url.includes("/public/pricing-catalog")) return res.end(JSON.stringify({ success: true, data: mockCatalog }));
   if (url.toLowerCase().includes("/api/auth/login")) {
-    res.setHeader("Set-Cookie", "token=ci_jwt; Path=/; HttpOnly; SameSite=Lax");
-    return res.end(JSON.stringify({ success: true, token: "ci_jwt", user: { id: "u1", email: "ci@bizwapp.test", firstName: "CI", lastName: "Owner" } }));
+    let raw="";
+    req.on("data",chunk=>{raw+=chunk;});
+    req.on("end",async()=>{
+      const body=JSON.parse(raw||"{}");
+      if(body.identifier==="fail@bizwapp.test"){res.writeHead(401);return res.end(JSON.stringify({message:"Invalid credentials."}));}
+      const beta=body.identifier==="legacy-beta@bizwapp.test";
+      if(beta && heldLegacyLogin){const hold=heldLegacyLogin;heldLegacyLogin=null;hold.started();await hold.gate;}
+      const token=beta?"ci_beta_jwt":"ci_jwt";
+      res.setHeader("Set-Cookie", [`token=${token}; Path=/; HttpOnly; SameSite=Lax`,`bw_legacy_public_generation=${randomUUID()}; Path=/; SameSite=Lax`]);
+      return res.end(JSON.stringify({ success: true, token, user: beta?{id:"legacy-account-b",email:"legacy-beta@bizwapp.test",firstName:"Legacy",lastName:"Beta"}:{ id:"u1",email:"ci@bizwapp.test",firstName:"CI",lastName:"Owner" } }));
+    });
+    return;
   }
   if (url.includes("/api/auth/logout")) {
     if (refuseLogout) { res.writeHead(403); return res.end(JSON.stringify({success:false})); }
-    res.setHeader("Set-Cookie", "token=; Path=/; HttpOnly; Max-Age=0; SameSite=Lax");
+    res.setHeader("Set-Cookie", ["token=; Path=/; HttpOnly; Max-Age=0; SameSite=Lax",`bw_legacy_public_generation=${randomUUID()}; Path=/; SameSite=Lax`]);
     return res.end(JSON.stringify({success:true}));
   }
   if (url.includes("/api/auth/profile") && req.method === "PATCH") {
@@ -197,8 +209,15 @@ const apiServer = http.createServer((req, res) => {
       return result();
     }
     if (profileDenied) { res.writeHead(403); return res.end(JSON.stringify({code:"workspace_access_denied"})); }
-    const authenticated = req.headers.authorization === "Bearer ci_jwt" || (!profileRequiresBearer && /(?:^|; )token=ci_jwt(?:;|$)/.test(req.headers.cookie || ""));
-    if (!authenticated) { res.writeHead(401); return res.end(JSON.stringify({code:"unauthorized"})); }
+    const bearer=(req.headers.authorization||"").startsWith("Bearer ")?req.headers.authorization.slice(7):null;
+    const cookie=(req.headers.cookie||"").split(";").map(x=>x.trim()).find(x=>x.startsWith("token="))?.slice(6);
+    const credential=bearer || (!profileRequiresBearer?cookie:null);
+    if (credential!=="ci_jwt" && credential!=="ci_beta_jwt") { res.writeHead(401); return res.end(JSON.stringify({code:"unauthorized"})); }
+    if(credential==="ci_beta_jwt") {
+      const result=()=>res.end(JSON.stringify({success:true,sessionAuthority:{type:"legacy"},user:{id:"legacy-account-b",email:"legacy-beta@bizwapp.test",firstName:"Legacy",lastName:"Beta"}}));
+      if(heldLegacyBetaProfile){heldLegacyBetaProfile.started();void heldLegacyBetaProfile.gate.then(result);return;}
+      return result();
+    }
     return res.end(JSON.stringify({ success: true, sessionAuthority:profileAuthority, user: { id: "u1", email: "ci@bizwapp.test", firstName: "CI", lastName: "Owner", profileBio:existingProfileBio,language:"en",timeFormat:"12h",timezone:"UTC" } }));
   }
   if (url.endsWith("/workspaces/ws1") && req.method === "PATCH") { onboardingDismissed=true; return res.end(JSON.stringify({success:true})); }
@@ -540,6 +559,74 @@ try {
   if(heldBetaProfile){heldBetaProfile.release?.();heldBetaProfile=null;}
   await realContext.close();
 }
+
+
+  // Legacy-cookie-only cross-tab intent: close A before another tab's password
+  // login can mutate the common cookie; a failed proof remains retryable.
+  const legacyContext=await browser.newContext({viewport:{width:1440,height:900}});
+  let releaseLogin,releaseProfile;
+  try {
+    const a=await legacyContext.newPage();
+    const b=await legacyContext.newPage();
+    const submit=async(p,identifier)=>{
+      await p.fill('input[placeholder="name@company.com"]',identifier);
+      await p.fill('input[type="password"]',"Password!123");
+      await p.click('button[type="submit"]');
+    };
+    await a.goto(appBase+"/login",{waitUntil:"networkidle"});await submit(a,"ci@bizwapp.test");
+    await a.waitForURL("**/dashboard");
+    await a.getByRole("button",{name:"User profile menu"}).waitFor();
+    await a.goto(appBase+"/settings?tab=profile",{waitUntil:"networkidle"});
+    await a.waitForSelector("#fullName");
+    assert.equal(await a.evaluate(()=>localStorage.getItem("token")),null);
+    await b.goto(appBase+"/login",{waitUntil:"networkidle"});
+    await submit(b,"fail@bizwapp.test");
+    await b.getByText("Invalid credentials.",{exact:true}).waitFor();
+    await a.waitForSelector("#fullName",{state:"hidden"});
+    assert.equal(await a.getByRole("button",{name:"User profile menu"}).count(),0);
+    assert.ok(await b.evaluate(()=>localStorage.getItem("bw_legacy_auth_intent")!==localStorage.getItem("bw_legacy_auth_intent_done")));
+
+    let loginStarted,profileStarted;
+    const loginArrival=new Promise(resolve=>{loginStarted=resolve;});
+    const loginGate=new Promise(resolve=>{releaseLogin=resolve;});
+    const profileArrival=new Promise(resolve=>{profileStarted=resolve;});
+    const profileGate=new Promise(resolve=>{releaseProfile=resolve;});
+    heldLegacyLogin={started:loginStarted,gate:loginGate};
+    heldLegacyBetaProfile={started:profileStarted,gate:profileGate};
+    await submit(b,"legacy-beta@bizwapp.test");
+    await boundedArrival(loginArrival,"Held legacy login");
+    const oldAttempts=profileAttempts;
+    await a.evaluate(()=>{
+      const button=Array.from(document.querySelectorAll("button")).find(el=>el.textContent?.trim()==="Save Changes");
+      if(button && !button.disabled) button.click();
+    });
+    assert.equal(profileAttempts,oldAttempts);
+    releaseLogin();
+    await boundedArrival(profileArrival,"Held legacy beta profile");
+    // The shared cookie has changed, but authoritative completion is held.
+    assert.ok((await legacyContext.cookies()).some(cookie=>cookie.name==="token" && cookie.value==="ci_beta_jwt"));
+    assert.equal(await a.getByRole("button",{name:"User profile menu"}).count(),0);
+    assert.ok(await b.evaluate(()=>localStorage.getItem("bw_legacy_auth_intent")!==localStorage.getItem("bw_legacy_auth_intent_done")));
+    heldLegacyBetaProfile=null;releaseProfile();
+    await b.waitForURL("**/dashboard");
+    await b.getByRole("button",{name:"User profile menu"}).filter({hasText:"Legacy Beta"}).waitFor();
+    await a.bringToFront();
+    await a.getByRole("button",{name:"User profile menu"}).filter({hasText:"Legacy Beta"}).waitFor();
+    assert.equal(await b.evaluate(()=>localStorage.getItem("bw_legacy_auth_intent")===localStorage.getItem("bw_legacy_auth_intent_done")),true);
+    // Model a late older password-cookie response after the newer proof won.
+    // Cookie-only rehydration must not silently adopt Alpha again.
+    const betaFingerprint=await b.evaluate(()=>localStorage.getItem("bw_verified_identity"));
+    await legacyContext.addCookies([{name:"token",value:"ci_jwt",url:appBase,httpOnly:true,sameSite:"Lax"},{name:"bw_legacy_public_generation",value:randomUUID(),url:appBase,httpOnly:false,sameSite:"Lax"}]);
+    await a.reload({waitUntil:"networkidle"});
+    await a.waitForSelector("text=Account access could not be verified");
+    assert.equal(await a.getByRole("button",{name:"User profile menu"}).count(),0);
+    assert.equal(await a.evaluate(()=>localStorage.getItem("bw_verified_identity")),betaFingerprint);
+    console.log("CI_LEGACY_INTENT_CROSS_TAB_PASS");
+  } finally {
+    releaseLogin?.();releaseProfile?.();
+    heldLegacyLogin=null;heldLegacyBetaProfile=null;
+    await legacyContext.close();
+  }
 
   assert.deepEqual(runtimeErrors, [], `Runtime/hydration errors: ${runtimeErrors.join("; ")}`);
   assert.deepEqual(serverErrors, [], `HTTP 5xx errors: ${serverErrors.join("; ")}`);

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { AuthEpoch, AUTH_IDENTITY_KEY, AUTH_MODE, LOGOUT_PENDING, SESSION_CHANGED, confirmAppRequestAuthority, currentAppAuthority, mustBlockStaleAppRequest, identityFingerprint, isExplicitSessionBootstrap, confirmLegacyBearer, getConfirmedLegacyBearer, graphConfigBelongsToIdentity, invalidateAppRequestScope, currentAppRequestScope, canonicalUser, mergeVerifiedProfile, confirmedBrowserSignOut, resolveAppIdentity, safeAppReturnTo, safeIssuerLogout } from "../lib/auth-session-policy.ts";
+import { AuthEpoch, AUTH_IDENTITY_KEY, AUTH_MODE, LEGACY_INTENT_KEY, LEGACY_INTENT_DONE_KEY, LOGOUT_PENDING, SESSION_CHANGED, confirmAppRequestAuthority, currentAppAuthority, mustBlockStaleAppRequest, pendingLegacyIntent, identityFingerprint, isExplicitSessionBootstrap, confirmLegacyBearer, getConfirmedLegacyBearer, graphConfigBelongsToIdentity, invalidateAppRequestScope, currentAppRequestScope, canonicalUser, canAdoptVerifiedIdentity, mergeVerifiedProfile, confirmedBrowserSignOut, resolveAppIdentity, safeAppReturnTo, safeIssuerLogout } from "../lib/auth-session-policy.ts";
 
 const anon = {status:200,body:{authenticated:false}};
 const oidc = {status:200,body:{authenticated:true,user:{id:"issuer-display",email:"ci@example.test"}}};
@@ -154,4 +154,32 @@ test("browser-only Graph tokens cannot belong to an unbound or switched account"
   assert.equal(graphConfigBelongsToIdentity("verified-a","verified-b"),false);
   assert.equal(graphConfigBelongsToIdentity("verified-a",null),false);
   assert.equal(graphConfigBelongsToIdentity("verified-a","verified-a"),true);
+});
+
+test("legacy pre-request intent blocks cookie-only tabs and only exact completion releases it",()=>{
+  const values=new Map([[AUTH_IDENTITY_KEY,"alpha"],[SESSION_CHANGED,"alpha-rev"]]);
+  const storage={getItem:key=>values.get(key)??null};
+  confirmAppRequestAuthority("alpha-rev","alpha","old-cookies");
+  assert.equal(currentAppAuthority(storage,"old-cookies"),true);
+  values.set(LEGACY_INTENT_KEY,"attempt-a");
+  assert.equal(pendingLegacyIntent(storage),"attempt-a");
+  assert.equal(mustBlockStaleAppRequest(storage,"old-cookies"),true);
+  values.set(LEGACY_INTENT_KEY,"attempt-b");
+  values.set(LEGACY_INTENT_DONE_KEY,"attempt-a");
+  assert.equal(pendingLegacyIntent(storage),"attempt-b");
+  assert.equal(mustBlockStaleAppRequest(storage,"new-cookies"),true);
+  values.set(LEGACY_INTENT_DONE_KEY,"attempt-b");
+  values.set(AUTH_IDENTITY_KEY,"beta");values.set(SESSION_CHANGED,"beta-rev");
+  assert.equal(pendingLegacyIntent(storage),null);
+  assert.equal(currentAppAuthority(storage,"old-cookies"),false);
+  confirmAppRequestAuthority("beta-rev","beta","new-cookies");
+  assert.equal(currentAppAuthority(storage,"new-cookies"),true);
+});
+
+test("a late legacy cookie cannot silently replace the last validated account",()=>{
+  assert.equal(canAdoptVerifiedIdentity("legacy","alpha","beta",false),false);
+  assert.equal(canAdoptVerifiedIdentity("legacy","beta","beta",false),true);
+  assert.equal(canAdoptVerifiedIdentity("legacy","alpha",null,false),true);
+  assert.equal(canAdoptVerifiedIdentity("legacy","alpha","beta",true),true);
+  assert.equal(canAdoptVerifiedIdentity("oidc","alpha","beta",false),true);
 });

@@ -3,9 +3,11 @@ export const LOGOUT_PENDING = "bw_logout_pending";
 export const SESSION_CHANGED = "bw_session_changed";
 export const AUTH_IDENTITY_KEY = "bw_verified_identity";
 export const GRAPH_OWNER_KEY = "bw_whatsapp_auth_owner";
+export const LEGACY_INTENT_KEY = "bw_legacy_auth_intent";
+export const LEGACY_INTENT_DONE_KEY = "bw_legacy_auth_intent_done";
 export const AUTH_MODE = "bw_auth_mode";
 export type Mode = "oidc" | "legacy";
-export type ExplicitLegacyProof = { expectedUserId: string; bearer?: string };
+export type ExplicitLegacyProof = { expectedUserId: string; bearer?: string; intent?: string };
 
 // Per-tab proof: storage values and mode alone are not authorization. A token
 // changed by another tab is never forwarded before this tab re-verifies it.
@@ -22,29 +24,33 @@ export function readPublicGeneration(): string | null {
   const marker = (name: string) => values.find(value => value.startsWith(name+"="))?.slice(name.length+1) ?? null;
   // Both current login generation and the generation of the last credential
   // write must match the tab admission. Late responses can only change the second.
-  return JSON.stringify([marker("bw_oidc_public_generation"),marker("bw_oidc_public_credential_generation")]);
+  return JSON.stringify([marker("bw_oidc_public_generation"),marker("bw_oidc_public_credential_generation"),marker("bw_legacy_public_generation")]);
 }
 export function confirmAppRequestAuthority(revision: string, identity: string, browserGeneration = readPublicGeneration()) {
   verifiedAuthority = { revision, identity, browserGeneration };
   notifiedStaleMarker = null;
   hadVerifiedAuthority = true;
 }
+export function pendingLegacyIntent(storage: Pick<Storage, "getItem"> | null = typeof window === "undefined" ? null : window.localStorage): string | null {
+  const started=storage?.getItem(LEGACY_INTENT_KEY) ?? null;
+  return started && storage?.getItem(LEGACY_INTENT_DONE_KEY)!==started ? started : null;
+}
 export function currentAppAuthority(
   storage: Pick<Storage, "getItem"> | null = typeof window === "undefined" ? null : window.localStorage,
   browserGeneration: string | null = readPublicGeneration(),
 ): boolean {
-  return Boolean(storage && storage.getItem(LOGOUT_PENDING) !== "1" && verifiedAuthority &&
+  return Boolean(storage && storage.getItem(LOGOUT_PENDING) !== "1" && !pendingLegacyIntent(storage) && verifiedAuthority &&
     storage.getItem(SESSION_CHANGED) === verifiedAuthority.revision &&
     storage.getItem(AUTH_IDENTITY_KEY) === verifiedAuthority.identity && browserGeneration === verifiedAuthority.browserGeneration);
 }
 export function mustBlockStaleAppRequest(storage: Pick<Storage, "getItem"> | null = typeof window === "undefined" ? null : window.localStorage, browserGeneration: string | null = readPublicGeneration()) {
   if (!storage) return false;
-  return storage.getItem(LOGOUT_PENDING) === "1" || (hadVerifiedAuthority && !currentAppAuthority(storage, browserGeneration));
+  return storage.getItem(LOGOUT_PENDING) === "1" || Boolean(pendingLegacyIntent(storage)) || (hadVerifiedAuthority && !currentAppAuthority(storage, browserGeneration));
 }
 
 export function requestAppAuthorityRecheck() {
   if (typeof window === "undefined" || localStorage.getItem(LOGOUT_PENDING) === "1") return;
-  const marker = JSON.stringify([localStorage.getItem(AUTH_IDENTITY_KEY), localStorage.getItem(SESSION_CHANGED), readPublicGeneration()]);
+  const marker = JSON.stringify([localStorage.getItem(AUTH_IDENTITY_KEY), localStorage.getItem(SESSION_CHANGED), pendingLegacyIntent(localStorage), readPublicGeneration()]);
   if (marker === notifiedStaleMarker) return;
   notifiedStaleMarker = marker;
   window.dispatchEvent(new Event("bw:app-authority-changed"));
@@ -55,6 +61,13 @@ export async function identityFingerprint(mode: Mode, canonicalId: string, subje
   const bytes = new TextEncoder().encode(JSON.stringify([mode, canonicalId, subject ?? null]));
   const digest = await crypto.subtle.digest("SHA-256", bytes);
   return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
+export function canAdoptVerifiedIdentity(mode: Mode, fingerprint: string, priorFingerprint: string | null, explicitLegacy: boolean): boolean {
+  // Legacy cookie-only restore is not a new account selection. Another tab has
+  // to publish an independently verified identity, or the user must explicitly
+  // sign in again. OIDC already proves the exact signed subject/generation.
+  return mode === "oidc" || explicitLegacy || !priorFingerprint || priorFingerprint === fingerprint;
 }
 
 export function graphConfigBelongsToIdentity(owner: string | null, verifiedIdentity: string | null): boolean {

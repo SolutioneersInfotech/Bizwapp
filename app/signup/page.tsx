@@ -21,7 +21,7 @@ type SignupPayload = {
 
 export default function SignupPage() {
   const router = useRouter();
-  const { setSession, isLoading: sessionLoading, authErrorCode, logout } = useAuth();
+  const { beginLegacyAuth, setSession, isLoading: sessionLoading, authErrorCode, logout } = useAuth();
   const { toast } = useToast();
 
   const [firstName, setFirstName] = useState("");
@@ -51,6 +51,7 @@ export default function SignupPage() {
   }, []);
 
   const signOutPending = authErrorCode === "sign_out_unconfirmed";
+  const legacyPending = authErrorCode === "legacy_sign_in_pending" || authErrorCode === "session_authority_mismatch";
   const { mutate } = usePostData<SignupPayload>("/api/auth/signup");
 
   const handleSignup = (e: React.FormEvent) => {
@@ -80,6 +81,8 @@ export default function SignupPage() {
       return;
     }
 
+    const intent=beginLegacyAuth();
+    if (!intent) { setError("Clear the previous browser session before trying again."); return; }
     setIsLoading(true);
     mutate(
       {
@@ -90,14 +93,20 @@ export default function SignupPage() {
         password,
       },
       {
-        onSuccess: (data) => {
-          setSession(data.user, data.token);
-          toast({ title: "Workspace created", description: "Welcome to BizWapp." });
-          router.replace(
-            selectedPlanIntent.plan
-              ? `/settings/workspace?section=billing&plan=${encodeURIComponent(selectedPlanIntent.plan)}`
-              : "/dashboard",
-          );
+        onSuccess: async (data) => {
+          try {
+            if (await setSession(data.user, data.token, intent)) {
+              toast({ title: "Workspace created", description: "Welcome to BizWapp." });
+              router.replace(
+                selectedPlanIntent.plan
+                  ? `/settings/workspace?section=billing&plan=${encodeURIComponent(selectedPlanIntent.plan)}`
+                  : "/dashboard",
+              );
+              return;
+            }
+            setError("The account session could not be confirmed. Clear the previous attempt or sign in again.");
+          } catch { setError("The account session could not be confirmed."); }
+          setIsLoading(false);
         },
         onError: (err) => {
           setIsLoading(false);
@@ -127,7 +136,11 @@ export default function SignupPage() {
         </>
       }
     >
-      <SocialAuthButtons disabled={isLoading || sessionLoading || signOutPending} />
+      <SocialAuthButtons disabled={isLoading || sessionLoading || signOutPending || legacyPending} />
+      {legacyPending && !signOutPending && <div role="status" className="space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
+        <p>A sign-in or registration attempt is not yet confirmed. Clear it before choosing another sign-in method.</p>
+        <button type="button" disabled={sessionLoading || isLoading} onClick={() => void logout()} className="font-semibold underline">Clear previous attempt</button>
+      </div>}
       {signOutPending && <div role="alert" className="space-y-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">
         <p>Sign-out was not confirmed. Clear the previous browser session before creating a new workspace.</p>
         <button type="button" disabled={sessionLoading} onClick={() => void logout()} className="font-semibold underline">Retry sign-out</button>
